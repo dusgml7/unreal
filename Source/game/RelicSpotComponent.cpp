@@ -10,6 +10,16 @@
 URelicSpotComponent::URelicSpotComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+	SetMobility(EComponentMobility::Movable);
+#if WITH_EDITORONLY_DATA
+	// 에디터 뷰포트에 아이콘을 보여 줘서 클릭·이동하기 쉽게
+	bVisualizeComponent = true;
+#endif
+}
+
+FVector URelicSpotComponent::GetRelicSpawnLocation() const
+{
+	return GetComponentLocation() + GetComponentRotation().RotateVector(SpawnOffset);
 }
 
 bool URelicSpotComponent::IsPlayerInRange(const AActor* Player) const
@@ -109,9 +119,8 @@ void URelicSpotComponent::RevealRelic()
 		return;
 	}
 
-	const FRotator OwnerRot = Owner->GetActorRotation();
-	const FVector SpawnLocation = Owner->GetActorLocation() + OwnerRot.RotateVector(SpawnOffset);
-	const FRotator SpawnRotation(0.f, OwnerRot.Yaw, 0.f);
+	const FVector SpawnLocation = GetRelicSpawnLocation();
+	const FRotator SpawnRotation(0.f, GetComponentRotation().Yaw, 0.f);
 
 	FActorSpawnParameters Params;
 	Params.Owner = Owner;

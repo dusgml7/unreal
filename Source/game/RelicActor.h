@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "ChukRelicSubsystem.h"
 #include "RelicActor.generated.h"
 
 class UStaticMeshComponent;
@@ -30,6 +31,14 @@ public:
 	/** UI 에 표시할 이름 (예: 꽃신) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic")
 	FText RelicName;
+
+	/** 팀 유품 시스템(ChukRelicSubsystem)에서 이 유물이 어떤 유품인지. 유물 BP 4개가 서로 다르게 지정해야 함 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic")
+	EChukRelicType RelicType = EChukRelicType::Kkotsin;
+
+	/** 켜면 주울 때 ChukRelicSubsystem 의 Find Relic 을 호출 (난이도 상승, 숨기 횟수 초기화, 4개 다 찾으면 최종 추격전) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic")
+	bool bReportToChukRelicSubsystem = true;
 
 	/** UI 아이콘 (선택) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic")

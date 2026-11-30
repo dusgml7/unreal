@@ -1,18 +1,20 @@
 ﻿// 유물 후보 지점 컴포넌트
 // 서랍/함 같은 E키 상호작용 소품에 붙이면 "여기에 유물이 숨겨질 수 있음" 이 된다.
+// 씬 컴포넌트라서 뷰포트에서 이 컴포넌트를 끌어 옮기면 그 자리가 유물 등장 위치가 된다.
+// (소품 BP 안에 붙이면 그 BP 전체에 적용, 맵에 놓인 소품 하나에 붙이면 그 소품만 적용)
 // (RelicManager 의 CandidateClasses 에 소품 BP 를 넣으면 이 컴포넌트를 직접 안 붙여도 게임 시작 시 자동으로 붙는다.)
 
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Components/ActorComponent.h"
+#include "Components/SceneComponent.h"
 #include "RelicSpotComponent.generated.h"
 
 class ARelicActor;
 class ARelicManager;
 
 UCLASS(ClassGroup = (Relic), meta = (BlueprintSpawnableComponent, DisplayName = "Relic Spot"))
-class GAME_API URelicSpotComponent : public UActorComponent
+class GAME_API URelicSpotComponent : public USceneComponent
 {
 	GENERATED_BODY()
 
@@ -29,9 +31,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic")
 	bool bIsFinalSpot = false;
 
-	/** 유물이 나타날 위치 (소품 기준, 소품 회전을 따라감). 서랍 안쪽 높이에 맞게 조절 */
+	/** 컴포넌트 위치에서 추가로 더 옮길 거리 (보통은 0 으로 두고 컴포넌트 자체를 뷰포트에서 옮기면 됨) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic")
-	FVector SpawnOffset = FVector(0.f, 0.f, 40.f);
+	FVector SpawnOffset = FVector::ZeroVector;
 
 	/** 트리거 박스가 없을 때 쓰는 상호작용 거리 (cm) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic", meta = (ClampMin = "0"))
@@ -68,6 +70,10 @@ public:
 	/** 플레이어가 이 소품 가까이(트리거 박스 안 또는 InteractRange 안)에 있는지 */
 	UFUNCTION(BlueprintPure, Category = "Relic")
 	bool IsPlayerInRange(const AActor* Player) const;
+
+	/** 유물이 실제로 나타날 월드 위치 (= 이 컴포넌트 위치 + SpawnOffset) */
+	UFUNCTION(BlueprintPure, Category = "Relic")
+	FVector GetRelicSpawnLocation() const;
 
 	/** RelicManager 가 유물을 배정할 때 사용 */
 	void AssignRelic(TSubclassOf<ARelicActor> InRelicClass, ARelicManager* InManager, bool bFinal);

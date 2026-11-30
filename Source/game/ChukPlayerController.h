@@ -10,6 +10,8 @@
 class UChukHUDWidget;
 class UChukInventoryComponent;
 class UChukGaugeComponent;
+class UChukDiaryWidget;
+class UDataTable;
 
 /**
  * 게임 시작 시 HUD 위젯을 만들어 화면에 띄우고, 조종하는 캐릭터와 연결하는 플레이어 컨트롤러.
@@ -28,6 +30,11 @@ class UChukGaugeComponent;
  *      (HUD 를 띄우려면 자식 블루프린트 BP_ChukPlayerController 를 만들어 HUD Widget Class 에 UI_HUD 지정 후 그것을 사용)
  *   2. 플레이어 캐릭터에 Chuk Inventory / Chuk Gauge 컴포넌트가 붙어 있어야 키가 동작한다.
  *   3. 캐릭터 블루프린트에 이미 같은 키(예: IA_Run 의 Shift)를 쓰는 로직이 있으면 둘이 같이 동작하므로 한쪽을 끊는다.
+ *
+ * ■ 일기(두루마리)
+ *   - 캐릭터의 Chuk Inventory 가 On Diary Read 를 보내면(두루마리를 E 로 보거나, 아이템 창에서 일기를 쓰면)
+ *     Diary Data Table 에서 내용을 찾아 Diary Widget Class 화면을 띄운다.
+ *   - 읽는 동안 게임이 멈춘다 (Pause While Reading Diary). 닫기 키(위젯의 Close Keys)를 누르면 다시 진행.
  */
 UCLASS(Blueprintable)
 class GAME_API AChukPlayerController : public APlayerController
@@ -68,6 +75,30 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Chuk|Keys")
 	bool bToggleCrouch = false;
 
+	/** 일기 내용 데이터 테이블 (Row Type = ChukDiaryData, 예: DT_ChukDiary) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Diary")
+	TObjectPtr<UDataTable> DiaryDataTable;
+
+	/** 일기 읽기 화면 위젯 블루프린트 (WBP_Diary, 부모 = ChukDiaryWidget) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Diary")
+	TSubclassOf<UChukDiaryWidget> DiaryWidgetClass;
+
+	/** 켜면 일기를 읽는 동안 게임을 멈춘다 (자매·타이머·리스폰 모두 정지) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Diary")
+	bool bPauseWhileReadingDiary = true;
+
+	/** 일기 화면 열기 (보통은 On Diary Read 로 자동 호출됨) */
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Diary")
+	void OpenDiary(FName DiaryId);
+
+	/** 일기 화면 닫기 + 일시정지·입력 되돌리기 */
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Diary")
+	void CloseDiary();
+
+	/** 일기 화면이 열려 있는지 */
+	UFUNCTION(BlueprintPure, Category = "Chuk|Diary")
+	bool IsDiaryOpen() const { return bDiaryOpen; }
+
 	/** 만들어진 HUD 위젯 */
 	UFUNCTION(BlueprintPure, Category = "Chuk|UI")
 	UChukHUDWidget* GetHUDWidget() const { return HUDWidget; }
@@ -80,6 +111,17 @@ protected:
 private:
 	UPROPERTY()
 	TObjectPtr<UChukHUDWidget> HUDWidget;
+
+	UPROPERTY()
+	TObjectPtr<UChukDiaryWidget> DiaryWidget;
+
+	bool bDiaryOpen = false;
+
+	/** 캐릭터의 인벤토리 On Diary Read 에 연결 */
+	void BindDiaryEvents(APawn* InPawn);
+
+	UFUNCTION()
+	void HandleDiaryRead(FName ItemId);
 
 	UChukInventoryComponent* GetPawnInventory() const;
 	UChukGaugeComponent* GetPawnGauge() const;

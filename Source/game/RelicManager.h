@@ -104,6 +104,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic|Debug")
 	bool bDebugDrawRelicSpots = false;
 
+	/** [에디터 버튼] 모든 후보 소품의 유물 등장 위치를 뷰포트에 표시 (초록 = 일반, 빨강 = 마지막 건물). Spawn Offset 을 바꾼 뒤 다시 누르면 갱신 */
+	UFUNCTION(CallInEditor, Category = "Relic|Debug")
+	void PreviewSpawnOffsets();
+
+	/** [에디터 버튼] 위치 표시 지우기 */
+	UFUNCTION(CallInEditor, Category = "Relic|Debug")
+	void ClearSpawnPreview();
+
 	// ---------- 이벤트 (UI 위젯에서 바인드) ----------
 
 	/** 유물을 주울 때마다 (찾은 개수, 전체 개수, 주운 유물) */

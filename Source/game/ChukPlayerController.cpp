@@ -1,12 +1,14 @@
-// 축영(逐影) - 플레이어 컨트롤러 (HUD 생성 + 아이템·달리기 키)
+﻿// 축영(逐影) - 플레이어 컨트롤러 (HUD 생성 + 아이템·달리기 키)
 
 #include "ChukPlayerController.h"
 
 #include "Blueprint/UserWidget.h"
+#include "ChukDiaryWidget.h"
 #include "ChukGaugeComponent.h"
 #include "ChukHUDWidget.h"
 #include "ChukInventoryComponent.h"
 #include "Components/InputComponent.h"
+#include "Engine/DataTable.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
@@ -14,6 +16,8 @@
 void AChukPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+
+	BindDiaryEvents(GetPawn());
 
 	if (!IsLocalController() || !HUDWidgetClass)
 	{
@@ -37,6 +41,98 @@ void AChukPlayerController::OnPossess(APawn* InPawn)
 	{
 		HUDWidget->BindToPawn(InPawn);
 	}
+	BindDiaryEvents(InPawn);
+}
+
+// ===================== 일기 =====================
+
+void AChukPlayerController::BindDiaryEvents(APawn* InPawn)
+{
+	if (UChukInventoryComponent* Inventory = InPawn ? InPawn->FindComponentByClass<UChukInventoryComponent>() : nullptr)
+	{
+		Inventory->OnDiaryRead.AddUniqueDynamic(this, &AChukPlayerController::HandleDiaryRead);
+	}
+}
+
+void AChukPlayerController::HandleDiaryRead(FName ItemId)
+{
+	OpenDiary(ItemId);
+}
+
+void AChukPlayerController::OpenDiary(FName DiaryId)
+{
+	if (!IsLocalController() || !DiaryWidgetClass)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ChukPlayerController] Diary Widget Class 가 비어 있어 일기 화면을 띄울 수 없습니다"));
+		return;
+	}
+
+	// 내용 찾기 (없으면 ID 만이라도 보여 줌)
+	FChukDiaryData Data;
+	const FChukDiaryData* Row = DiaryDataTable ? DiaryDataTable->FindRow<FChukDiaryData>(DiaryId, TEXT("ChukDiary")) : nullptr;
+	if (Row)
+	{
+		Data = *Row;
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ChukPlayerController] Diary Data Table 에 %s 줄이 없습니다"), *DiaryId.ToString());
+		Data.Title = FText::FromName(DiaryId);
+		Data.Body = FText::FromString(TEXT("(DT_ChukDiary 에 이 일기의 내용이 없습니다)"));
+	}
+
+	if (!DiaryWidget)
+	{
+		DiaryWidget = CreateWidget<UChukDiaryWidget>(this, DiaryWidgetClass);
+		if (!DiaryWidget)
+		{
+			return;
+		}
+		DiaryWidget->AddToViewport(100); // HUD 보다 위
+	}
+
+	DiaryWidget->SetVisibility(ESlateVisibility::Visible);
+	DiaryWidget->ShowDiary(DiaryId, Data);
+	bDiaryOpen = true;
+
+	// 게임 멈추고 입력을 일기 화면으로
+	if (bPauseWhileReadingDiary)
+	{
+		SetPause(true);
+	}
+	FInputModeUIOnly InputMode;
+	InputMode.SetWidgetToFocus(DiaryWidget->TakeWidget());
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(InputMode);
+	SetShowMouseCursor(true);
+
+	// 달리기 키를 누른 채 열었으면 Released 를 못 받으므로 미리 끔
+	if (UChukGaugeComponent* Gauge = GetPawnGauge())
+	{
+		Gauge->SetRunning(false);
+	}
+}
+
+void AChukPlayerController::CloseDiary()
+{
+	if (!bDiaryOpen)
+	{
+		return;
+	}
+	bDiaryOpen = false;
+
+	if (DiaryWidget)
+	{
+		DiaryWidget->SetVisibility(ESlateVisibility::Collapsed);
+		DiaryWidget->NotifyClosed();
+	}
+
+	if (bPauseWhileReadingDiary)
+	{
+		SetPause(false);
+	}
+	SetInputMode(FInputModeGameOnly());
+	SetShowMouseCursor(false);
 }
 
 void AChukPlayerController::SetupInputComponent()

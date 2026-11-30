@@ -96,3 +96,38 @@ struct FChukInventorySlot
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Item")
 	int32 RemainingUses = 0;
 };
+
+/**
+ * 일기(두루마리) 한 권의 내용. DataTable DT_ChukDiary 의 한 줄(Row)이 된다.
+ * Row Name = 일기 아이템 ID (DT_ChukItems 의 Row Name 과 같게: Diary01, Diary02, Diary03, Diary04)
+ *
+ * ■ DataTable 만드는 법
+ *   docs/data/DT_ChukDiary.csv 를 Content Browser 에 끌어다 놓고 Row Type 으로 "ChukDiaryData" 선택.
+ *   본문은 DataTable 창에서 직접 고쳐도 된다 (줄바꿈 = Shift+Enter).
+ * ■ 화면에 띄우는 것은 AChukPlayerController 가 자동으로 한다 (Diary Data Table / Diary Widget Class 지정).
+ */
+USTRUCT(BlueprintType)
+struct FChukDiaryData : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** 제목 (예: 장화의 일기 1) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Diary")
+	FText Title;
+
+	/** 쓴 사람 (장화 / 홍련) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Diary")
+	FText Writer;
+
+	/** 관련 유품 (꽃신 / 노리개 / 댕기 / 비녀) — 표시용 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Diary")
+	FText RelatedRelic;
+
+	/** 본문 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Diary", meta = (MultiLine = "true"))
+	FText Body;
+
+	/** 두루마리 배경 그림 (비워 두면 위젯에 지정한 기본 그림 사용) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Diary")
+	TObjectPtr<UTexture2D> PaperImage = nullptr;
+};

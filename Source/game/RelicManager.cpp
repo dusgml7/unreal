@@ -2,6 +2,8 @@
 
 #include "RelicActor.h"
 #include "RelicSpotComponent.h"
+#include "ChukHideSpot.h"
+#include "ChukRelicSubsystem.h"
 #include "Components/BillboardComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/InputComponent.h"
@@ -124,6 +126,12 @@ bool ARelicManager::IsExcluded(const AActor* Actor) const
 		return true;
 	}
 
+	// 팀 은신처 액터(병풍, 장롱, 뒤주 등 Chuk Hide Spot)는 항상 제외
+	if (Actor->IsA<AChukHideSpot>())
+	{
+		return true;
+	}
+
 	// 숨는 곳 태그 (액터 또는 컴포넌트 어느 쪽에 달아도 됨)
 	if (!HidingSpotTag.IsNone())
 	{
@@ -220,7 +228,15 @@ void ARelicManager::GatherCandidates(TArray<URelicSpotComponent*>& OutFirst, TAr
 		{
 			// 후보 BP 인데 컴포넌트가 없으면 지금 붙여 줌
 			Spot = NewObject<URelicSpotComponent>(Actor, URelicSpotComponent::StaticClass(), NAME_None, RF_Transient);
-			Spot->SpawnOffset = Entry->SpawnOffset;
+			if (USceneComponent* ActorRoot = Actor->GetRootComponent())
+			{
+				Spot->SetupAttachment(ActorRoot);
+				Spot->SetRelativeLocation(Entry->SpawnOffset);
+			}
+			else
+			{
+				Spot->SetWorldLocation(Actor->GetActorLocation() + Actor->GetActorRotation().RotateVector(Entry->SpawnOffset));
+			}
 			Spot->RegisterComponent();
 		}
 
@@ -407,6 +423,18 @@ void ARelicManager::CollectRelic(URelicSpotComponent* Spot)
 	// UI 가 유물 정보를 읽을 수 있게 지우기 전에 알림
 	OnRelicFound.Broadcast(FoundCount, GetTotalCount(), Relic);
 
+	// 팀 유품 시스템에 알림 → 난이도 상승, 숨기 횟수 초기화, 4개 다 찾으면 최종 추격전
+	if (Relic->bReportToChukRelicSubsystem)
+	{
+		if (UChukRelicSubsystem* ChukRelics = GetWorld() ? GetWorld()->GetSubsystem<UChukRelicSubsystem>() : nullptr)
+		{
+			if (!ChukRelics->FindRelic(Relic->RelicType))
+			{
+				DebugMessage(FString::Printf(TEXT("%s 의 Relic Type 이 이미 찾은 유품과 겹칩니다. 유물 BP 4개의 Relic Type 을 서로 다르게 지정하세요."), *GetNameSafe(Relic->GetClass())), FColor::Red);
+			}
+		}
+	}
+
 	Relic->HandleCollected(GetPlayerPawn());
 
 	if (bWasFinal)
@@ -418,5 +446,56 @@ void ARelicManager::CollectRelic(URelicSpotComponent* Spot)
 	else if (!bFinalActive && FoundCount >= FirstAssignedCount)
 	{
 		ActivateFinalRelic();
+	}
+}
+
+void ARelicManager::PreviewSpawnOffsets()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	FlushPersistentDebugLines(World);
+
+	int32 NumFirst = 0;
+	int32 NumFinal = 0;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor) || Actor == this || Actor == FinalArea)
+		{
+			continue;
+		}
+
+		const URelicSpotComponent* Spot = Actor->FindComponentByClass<URelicSpotComponent>();
+		const FRelicCandidateClass* Entry = Spot ? nullptr : FindCandidateClass(Actor->GetClass());
+		if (!Spot && !Entry)
+		{
+			continue;
+		}
+		if (IsExcluded(Actor) || (Spot && !Spot->bCanHoldRelic))
+		{
+			continue;
+		}
+
+		const FVector Base = Actor->GetActorLocation();
+		const FVector Point = Spot ? Spot->GetRelicSpawnLocation() : Base + Actor->GetActorRotation().RotateVector(Entry->SpawnOffset);
+		const bool bFinal = (Spot && Spot->bIsFinalSpot) || IsInFinalArea(Base);
+		const FColor Color = bFinal ? FColor::Red : FColor::Green;
+
+		DrawDebugLine(World, Base, Point, Color, true, -1.f, 0, 1.f);
+		DrawDebugSphere(World, Point, 8.f, 12, Color, true, -1.f, 0, 1.5f);
+		bFinal ? ++NumFinal : ++NumFirst;
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("[Relic] 위치 미리보기: 일반 %d곳, 마지막 건물 %d곳"), NumFirst, NumFinal);
+}
+
+void ARelicManager::ClearSpawnPreview()
+{
+	if (UWorld* World = GetWorld())
+	{
+		FlushPersistentDebugLines(World);
 	}
 }
