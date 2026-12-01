@@ -55,6 +55,7 @@ struct FChukGaugeSoundSettings
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FChukGaugeValueChanged, float, NewValue);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FChukGaugeStageChanged, int32, Stage);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FChukGaugeEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FChukRunExhaustedChanged, bool, bExhausted);
 
 /**
  * 공포 / 정신력 게이지 컴포넌트
@@ -199,6 +200,21 @@ public:
 	float RunDisabledSanityThreshold = 0.f;
 	// TODO(기획 확인): 달리기에 스태미나 제한이 있는지, 달리면 자매가 소리를 듣는지
 
+	/** 달리기 게이지 최대값 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Run", meta = (ClampMin = "1"))
+	float MaxRunStamina = 100.f;
+
+	/** 달리는 동안 1초마다 줄어드는 양 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Run", meta = (ClampMin = "0"))
+	float RunStaminaDrainPerSecond = 20.f;
+
+	/** 달리지 않을 때 1초마다 회복되는 양 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Run", meta = (ClampMin = "0"))
+	float RunStaminaRecoveryPerSecond = 10.f;
+
+	/** 0이 되어 탈진한 뒤, 이 값까지 차야 다시 달릴 수 있다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Run", meta = (ClampMin = "0"))
+	float RunExhaustRecoverThreshold = 30.f;
 	// ===================== 웅크리기 =====================
 	// 키(기본 왼쪽 Ctrl)는 AChukPlayerController 가 캐릭터의 Crouch / Un Crouch 로 연결한다.
 	// 애니메이션 블루프린트에서는 캐릭터의 "Is Crouched" 값을 읽어 웅크리기 동작으로 바꾸면 된다.
@@ -241,6 +257,14 @@ public:
 	/** 정신력 값이 바뀔 때마다 (UI 갱신용) */
 	UPROPERTY(BlueprintAssignable, Category = "Chuk|Events")
 	FChukGaugeValueChanged OnSanityChanged;
+
+	/** 달리기 게이지 값이 바뀔 때마다 (UI 갱신용). 값은 0~1 비율 */
+	UPROPERTY(BlueprintAssignable, Category = "Chuk|Events")
+	FChukGaugeValueChanged OnRunStaminaChanged;
+
+	/** 탈진 상태가 바뀔 때 (true = 탈진 시작, false = 탈진 해제). UI 색 변경용 */
+	UPROPERTY(BlueprintAssignable, Category = "Chuk|Events")
+	FChukRunExhaustedChanged OnRunExhaustedChanged;
 
 	/** 공포 단계가 바뀔 때 (0~3). 단계별 화면 효과는 여기에 연결 */
 	// TODO(기획 확인): 공포 단계별 효과(화면 효과 등)
@@ -304,8 +328,21 @@ public:
 	bool IsRunning() const { return bRunning && CanRun(); }
 
 	/** 지금 정신력으로 달릴 수 있는지 (정신력 > Run Disabled Sanity Threshold). UI 에서 달리기 불가 표시용 */
+	/** 지금 달릴 수 있는지 (정신력 조건 + 탈진 아님) */
 	UFUNCTION(BlueprintPure, Category = "Chuk|Run")
-	bool CanRun() const { return RunDisabledSanityThreshold <= 0.f || Sanity >= RunDisabledSanityThreshold; }
+	bool CanRun() const
+	{
+		const bool bSanityOk = RunDisabledSanityThreshold <= 0.f || Sanity >= RunDisabledSanityThreshold;
+		return bSanityOk && !bRunExhausted;
+	}
+
+	/** 달리기 게이지 비율 (0~1). PB_Run 에 넣는 값 */
+	UFUNCTION(BlueprintPure, Category = "Chuk|Run")
+	float GetRunStaminaPercent() const { return MaxRunStamina > 0.f ? RunStamina / MaxRunStamina : 0.f; }
+
+	/** 탈진 상태인지 (UI 색 변경 등에 사용) */
+	UFUNCTION(BlueprintPure, Category = "Chuk|Run")
+	bool IsRunExhausted() const { return bRunExhausted; }
 
 	/** 등불이 다 꺼진 상태인지 (같은 캐릭터의 Chuk Inventory 기준). 꺼져 있으면 공포·정신력 변화가 빨라짐 */
 	UFUNCTION(BlueprintPure, Category = "Chuk|Gauge")
@@ -362,6 +399,8 @@ private:
 	float BaseWalkSpeed = -1.f;
 
 	bool bRunning = false;
+	float RunStamina = 100.f;
+	bool bRunExhausted = false;
 
 	// 어둠 속에 있은 시간 (Darkness Tick Interval 마다 초기화)
 	float DarknessTime = 0.f;
