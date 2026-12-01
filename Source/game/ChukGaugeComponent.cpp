@@ -62,7 +62,7 @@ void UChukGaugeComponent::BeginPlay()
 	{
 		BreathAudio->OnAudioFinished.AddDynamic(this, &UChukGaugeComponent::HandleBreathFinished);
 	}
-
+	RunStamina = MaxRunStamina;
 	RefreshSisters();
 	UpdateStages();
 	ApplySpeed();
@@ -162,6 +162,40 @@ void UChukGaugeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	else
 	{
 		DarknessTime = 0.f; // 등불을 다시 켜면 처음부터 다시 셈
+	}
+
+	// 5) 달리기 게이지: 실제로 달리는 중이면 감소, 아니면 회복
+	{
+		const ACharacter* Character = Cast<ACharacter>(GetOwner());
+		const bool bMoving = Character && Character->GetVelocity().SizeSquared2D() > 1.f;
+		const bool bDraining = bRunning && CanRun() && bMoving;
+
+		const float OldStamina = RunStamina;
+		if (bDraining)
+		{
+			RunStamina = FMath::Max(0.f, RunStamina - RunStaminaDrainPerSecond * DeltaTime);
+			if (RunStamina <= 0.f)
+			{
+				bRunExhausted = true;
+				ApplySpeed(); // 즉시 걷기 속도로 전환
+				OnRunExhaustedChanged.Broadcast(true);
+			}
+		}
+		else
+		{
+			RunStamina = FMath::Min(MaxRunStamina, RunStamina + RunStaminaRecoveryPerSecond * DeltaTime);
+			if (bRunExhausted && RunStamina >= RunExhaustRecoverThreshold)
+			{
+				bRunExhausted = false;
+				ApplySpeed(); // Shift 를 계속 누르고 있었다면 다시 달리기
+				OnRunExhaustedChanged.Broadcast(false);
+			}
+		}
+
+		if (!FMath::IsNearlyEqual(OldStamina, RunStamina))
+		{
+			OnRunStaminaChanged.Broadcast(GetRunStaminaPercent());
+		}
 	}
 
 	if (bShowDebugText)
