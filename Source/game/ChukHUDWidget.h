@@ -145,6 +145,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots")
 	TMap<EChukRelicType, TObjectPtr<UTexture2D>> RelicIcons;
 
+	/** 아직 못 찾은 유품 아이콘 투명도 (4칸 항상 표시, 못 찾은 건 흐리게) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots", meta = (ClampMin = "0", ClampMax = "1"))
+	float UnfoundRelicOpacity = 0.25f;
+
+	/** ui_hidecount 를 놓지 않았으면 화면 오른쪽 위에 자동으로 만든다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI")
+	bool bAutoCreateHideCount = true;
+
+	/** 남은 숨기 횟수 글자 형식. {0} = 남은 횟수, {1} = 최대 횟수 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI")
+	FText HideCountFormat = INVTEXT("숨기 {0}/{1}");
+
 	/** 태운 유품 아이콘 투명도 */
 	// TODO(기획 확인): 태운 유품을 칸에서 어떻게 표시할지
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots", meta = (ClampMin = "0", ClampMax = "1"))

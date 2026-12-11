@@ -85,6 +85,7 @@ void UChukGaugeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
+	RunBlockedRemaining = FMath::Max(0.f, RunBlockedRemaining - DeltaTime);
 	TimeSinceTargetRefresh += DeltaTime;
 	if (TimeSinceTargetRefresh >= TargetRefreshInterval)
 	{

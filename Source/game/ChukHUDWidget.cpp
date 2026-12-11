@@ -5,6 +5,9 @@
 #include "ChukGaugeComponent.h"
 #include "ChukGaugeWidget.h"
 #include "ChukHideComponent.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 #include "ChukInventoryComponent.h"
 #include "ChukItemWidgets.h"
 #include "ChukRelicPanelWidget.h"
@@ -24,6 +27,26 @@
 void UChukHUDWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+
+	// 숨기 횟수 글자(ui_hidecount)를 디자인하지 않았으면 화면 오른쪽 위에 자동으로 만든다
+	if (!ui_hidecount && bAutoCreateHideCount)
+	{
+		if (UCanvasPanel* Canvas = Cast<UCanvasPanel>(GetRootWidget()))
+		{
+			ui_hidecount = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ui_hidecount"));
+			FSlateFontInfo Font = ui_hidecount->GetFont();
+			Font.Size = 22;
+			ui_hidecount->SetFont(Font);
+			ui_hidecount->SetJustification(ETextJustify::Right);
+			if (UCanvasPanelSlot* CanvasSlot = Canvas->AddChildToCanvas(ui_hidecount))
+			{
+				CanvasSlot->SetAnchors(FAnchors(1.f, 0.f));
+				CanvasSlot->SetAlignment(FVector2D(1.f, 0.f));
+				CanvasSlot->SetPosition(FVector2D(-40.f, 30.f));
+				CanvasSlot->SetAutoSize(true);
+			}
+		}
+	}
 
 	if (bOverrideGaugeFillColor)
 	{
@@ -163,7 +186,8 @@ void UChukHUDWidget::HandleHideCountChanged(int32 Remaining)
 {
 	if (ui_hidecount)
 	{
-		ui_hidecount->SetText(FText::AsNumber(Remaining));
+		const UChukHideComponent* Hide = BoundHide.Get();
+		ui_hidecount->SetText(FText::Format(HideCountFormat, FText::AsNumber(Remaining), FText::AsNumber(Hide ? Hide->MaxHideCount : 0)));
 	}
 }
 
@@ -327,24 +351,20 @@ void UChukHUDWidget::RefreshRelicSlots()
 	const UWorld* World = GetWorld();
 	const UChukRelicSubsystem* Relics = World ? World->GetSubsystem<UChukRelicSubsystem>() : nullptr;
 
-	// 찾은 순서대로 위에서부터
-	int32 ViewIndex = 0;
-	if (Relics)
+	// 4칸 고정 (위에서부터 꽃신 / 노리개 / 댕기 / 비녀). 못 찾은 유품은 흐리게
+	for (int32 i = 0; i < RelicSlotViews.Num(); ++i)
 	{
-		for (const EChukRelicType Relic : Relics->GetFoundOrder())
+		if (i >= UChukRelicSubsystem::RelicCount)
 		{
-			if (ViewIndex >= RelicSlotViews.Num())
-			{
-				break;
-			}
-			const TObjectPtr<UTexture2D>* Icon = RelicIcons.Find(Relic);
-			const float Opacity = Relics->GetRelicState(Relic) == EChukRelicState::Burned ? BurnedRelicOpacity : 1.f;
-			SetSlotView(RelicSlotViews[ViewIndex++], Icon ? Icon->Get() : nullptr, FText::GetEmpty(), Opacity);
+			SetSlotView(RelicSlotViews[i], nullptr, FText::GetEmpty(), 1.f);
+			continue;
 		}
-	}
-	for (; ViewIndex < RelicSlotViews.Num(); ++ViewIndex)
-	{
-		SetSlotView(RelicSlotViews[ViewIndex], nullptr, FText::GetEmpty(), 1.f);
+		const EChukRelicType Relic = static_cast<EChukRelicType>(i);
+		const TObjectPtr<UTexture2D>* Icon = RelicIcons.Find(Relic);
+		const EChukRelicState State = Relics ? Relics->GetRelicState(Relic) : EChukRelicState::NotFound;
+		const float Opacity = State == EChukRelicState::NotFound ? UnfoundRelicOpacity
+			: (State == EChukRelicState::Burned ? BurnedRelicOpacity : 1.f);
+		SetSlotView(RelicSlotViews[i], Icon ? Icon->Get() : nullptr, FText::GetEmpty(), Opacity);
 	}
 }
 

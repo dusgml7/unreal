@@ -8,6 +8,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
+#include "Materials/MaterialInterface.h"
 #include "Kismet/GameplayStatics.h"
 
 AChukHideSpot::AChukHideSpot()
@@ -110,6 +111,7 @@ void AChukHideSpot::NotifyPlayerEntered(AActor* Player)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, EnterSound, GetActorLocation());
 	}
+	SetHiddenView(true);
 	OnPlayerEntered(Player);
 }
 
@@ -123,5 +125,44 @@ void AChukHideSpot::NotifyPlayerExited(AActor* Player)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, ExitSound, GetActorLocation());
 	}
+	SetHiddenView(false);
 	OnPlayerExited(Player);
+}
+
+void AChukHideSpot::SetHiddenView(bool bHide)
+{
+	if (!HiddenViewMaterial)
+	{
+		return;
+	}
+	TArray<UMeshComponent*> Meshes;
+	GetComponents<UMeshComponent>(Meshes);
+	for (UMeshComponent* MeshComp : Meshes)
+	{
+		if (!MeshComp || MeshComp->GetNumMaterials() == 0)
+		{
+			continue;
+		}
+		if (bHide)
+		{
+			TArray<TObjectPtr<UMaterialInterface>>& Saved = SavedMaterials.FindOrAdd(MeshComp);
+			Saved.Reset();
+			for (int32 i = 0; i < MeshComp->GetNumMaterials(); ++i)
+			{
+				Saved.Add(MeshComp->GetMaterial(i));
+				MeshComp->SetMaterial(i, HiddenViewMaterial);
+			}
+		}
+		else if (const TArray<TObjectPtr<UMaterialInterface>>* Saved = SavedMaterials.Find(MeshComp))
+		{
+			for (int32 i = 0; i < Saved->Num(); ++i)
+			{
+				MeshComp->SetMaterial(i, (*Saved)[i]);
+			}
+		}
+	}
+	if (!bHide)
+	{
+		SavedMaterials.Reset();
+	}
 }

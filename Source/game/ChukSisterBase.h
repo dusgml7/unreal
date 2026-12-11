@@ -6,6 +6,7 @@
 #include "GameFramework/Character.h"
 #include "ChukSisterBase.generated.h"
 
+class UAnimationAsset;
 class UAudioComponent;
 class USoundAttenuation;
 class USoundBase;
@@ -34,7 +35,16 @@ enum class EChukSisterType : uint8
  *   3. Class Defaults 의 Chuk|Sister 카테고리에서 Sister Type, Hearing Radius, Loop Sounds 지정
  *   4. 레벨에 끌어다 놓으면 끝
  *
- * AI 추적·이동은 이번 범위가 아님 (아래 TODO).
+ * ■ AI (이 클래스에 들어 있음 — Behavior Tree 필요 없음)
+ *   - 평소: 플레이어 쪽으로 천천히 다가온다 (Approach Speed)
+ *   - 플레이어가 Detect Radius 안에 들어오면 추격 시작 (Chase Speed)
+ *   - 플레이어가 Lose Radius 밖으로 벗어나거나, 숨기 횟수가 남은 상태로 숨으면 추격 중단
+ *     (숨어 있는 동안에는 플레이어 근처를 돌아다닌다)
+ *   - Catch Radius 안까지 오면 잡힘 → Chuk Game Director 가 게임 오버 처리
+ *   - 길찾기는 레벨의 Nav Mesh Bounds Volume 을 사용 (없으면 플레이어 쪽으로 직진)
+ *   - 문: 태그가 "ChukDoor" 인 액터는 자매가 통과한다 (문 BP 에 Actor Tags → ChukDoor 추가,
+ *          문 메시의 Can Ever Affect Navigation 은 꺼 둘 것)
+ *   - 애니메이션: Run Animation 하나를 계속 반복하고, 이동 속도에 맞춰 재생 속도만 바꾼다
  */
 UCLASS(Blueprintable)
 class GAME_API AChukSisterBase : public ACharacter
@@ -94,8 +104,90 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Chuk|Sister")
 	void OnSisterSoundPlayed(USoundBase* PlayedSound);
 
-	// TODO: AI 추적·이동은 이번 범위가 아님. 추후 AIController / Behavior Tree 로 구현 예정.
-	//       (진행도에 따른 추적 강화, 최종 추격전 동시 추격 포함)
+	// ===================== AI =====================
+
+	/** 꺼 두면 움직이지 않는다 (Chuk Game Director 가 켜고 끔) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI")
+	bool bAIActive = true;
+
+	/** 평소(플레이어를 못 찾았을 때) 다가오는 속도 (cm/s). 플레이어 걷기 = 200 */
+	// TODO(기획 확인): 평소 이동 속도 (임시 150 = 플레이어 걷기의 0.75배)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float ApproachSpeed = 150.f;
+
+	/** 추격 속도 (cm/s). 플레이어 달리기 = 500 */
+	// TODO(기획 확인): 추격 속도 (임시 400 = 걷기의 2배, 달리기보다 느림)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float ChaseSpeed = 400.f;
+
+	/** 발견 범위 (cm). 자매 주위 원형. 이 안에 숨지 않은 플레이어가 들어오면 추격 시작 */
+	// TODO(기획 확인): 발견 범위 (임시 10m)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float DetectRadius = 1000.f;
+
+	/** 추격 중 플레이어가 이 거리(cm)보다 멀어지면 추격 중단 */
+	// TODO(기획 확인): 추격 중단 거리 (임시 20m)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float LoseRadius = 2000.f;
+
+	/** 이 거리(cm) 안까지 오면 잡힘 → 게임 오버 */
+	// TODO(기획 확인): 잡는 거리 (임시 1.2m)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float CatchRadius = 120.f;
+
+	/** 플레이어가 숨어 있을 때 그 주변을 돌아다니는 반경 (cm) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float HiddenWanderRadius = 1500.f;
+
+	/** 이동 목표를 다시 계산하는 간격 (초) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0.05"))
+	float RepathInterval = 0.5f;
+
+	/** 이 태그가 붙은 액터(문)는 통과한다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI")
+	FName PassThroughTag = TEXT("ChukDoor");
+
+	/** 계속 반복할 애니메이션 (지금은 달리기 하나) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI")
+	TObjectPtr<UAnimationAsset> RunAnimation = nullptr;
+
+	/** Run Animation 이 원래 속도(1배)로 보일 때의 이동 속도 (cm/s). 느리게 걸으면 애니메이션도 느려진다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "1"))
+	float RunAnimReferenceSpeed = 400.f;
+
+	/** Sound Attenuation 을 비워 두면 이 거리(cm)까지 소리가 들린다 (가까울수록 크게) */
+	// TODO(기획 확인): 자매 소리가 들리는 거리 (임시 30m)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|Sound", meta = (ClampMin = "0"))
+	float SoundFalloffDistance = 3000.f;
+
+	/** AI 켜기/끄기 */
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Sister|AI")
+	void SetAIActive(bool bActive);
+
+	/** 켜면 거리·숨기와 상관없이 항상 추격 (최종 추격전) */
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Sister|AI")
+	void SetForceChase(bool bForce);
+
+	/** Duration 초 동안 속도를 Multiplier 배로 (방해 공격 "거리 감소") */
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Sister|AI")
+	void StartDash(float Multiplier, float Duration);
+
+	UFUNCTION(BlueprintPure, Category = "Chuk|Sister|AI")
+	bool IsChasing() const { return bChasing; }
+
+	/** 추격 시작 (소리·연출 연결용) */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Chuk|Sister")
+	void OnChaseStarted();
+
+	/** 추격 끝 */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Chuk|Sister")
+	void OnChaseEnded();
+
+	/** 플레이어를 잡았을 때 (게임 오버 직전) */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Chuk|Sister")
+	void OnCaughtPlayer(AActor* Player);
+
+	virtual void Tick(float DeltaSeconds) override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -104,6 +196,18 @@ protected:
 private:
 	UPROPERTY(VisibleAnywhere, Category = "Chuk|Sister|Sound")
 	TObjectPtr<UAudioComponent> SisterAudio;
+
+	bool bChasing = false;
+	bool bForceChase = false;
+	float RepathTimer = 0.f;
+	float DashMultiplier = 1.f;
+	float DashRemaining = 0.f;
+	bool bWandering = false;
+	float StuckTime = 0.f;
+	bool bDirectMove = false;
+
+	void SetChasing(bool bNewChasing);
+	void MoveTowards(APawn* Player, bool bPlayerHidden, float DeltaSeconds);
 
 	FTimerHandle NextSoundTimer;
 	bool bSoundsRunning = false;

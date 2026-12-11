@@ -32,6 +32,12 @@ bool UChukHideComponent::EnterHideSpot(AChukHideSpot* Spot)
 		return false;
 	}
 
+	if (bHidingDisabled)
+	{
+		OnHideDenied.Broadcast();
+		return false;
+	}
+
 	if (RemainingHides <= 0)
 	{
 		OnHideDenied.Broadcast();

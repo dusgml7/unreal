@@ -346,8 +346,12 @@ public:
 	bool CanRun() const
 	{
 		const bool bSanityOk = RunDisabledSanityThreshold <= 0.f || Sanity >= RunDisabledSanityThreshold;
-		return bSanityOk && !bRunExhausted;
+		return bSanityOk && !bRunExhausted && RunBlockedRemaining <= 0.f;
 	}
+
+	/** Seconds 초 동안 달리기를 막는다 (물웅덩이 등 방해 공격). 원래 걷기 속도로만 움직임 */
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Run")
+	void BlockRunFor(float Seconds) { RunBlockedRemaining = FMath::Max(RunBlockedRemaining, Seconds); }
 
 	/** 달리기 게이지 비율 (0~1). PB_Run 에 넣는 값 */
 	UFUNCTION(BlueprintPure, Category = "Chuk|Run")
@@ -414,6 +418,7 @@ private:
 	bool bRunning = false;
 	float RunStamina = 100.f;
 	bool bRunExhausted = false;
+	float RunBlockedRemaining = 0.f;
 
 	// 어둠 속에 있은 시간 (Darkness Tick Interval 마다 초기화)
 	float DarknessTime = 0.f;

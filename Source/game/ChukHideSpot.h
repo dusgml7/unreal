@@ -12,6 +12,8 @@ class UArrowComponent;
 class USkeletalMeshComponent;
 class USoundBase;
 class UStaticMeshComponent;
+class UMaterialInterface;
+class UMeshComponent;
 
 /** 은신처 종류 */
 UENUM(BlueprintType)
@@ -94,6 +96,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Hide|Effect")
 	TObjectPtr<USoundBase> ExitSound = nullptr;
 
+	/**
+	 * 숨어 있는 동안 은신처 모델에 씌울 반투명 재질 (바깥 상황이 보이도록).
+	 * 비우면 모델을 그대로 둔다. 예: M_Chuk_HideGhost
+	 */
+	// TODO(기획 확인): 숨었을 때 은신처가 얼마나 투명해 보일지 (재질의 Opacity 로 조절)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Hide|Effect")
+	TObjectPtr<UMaterialInterface> HiddenViewMaterial = nullptr;
+
 	/** 숨었을 때 캐릭터가 놓이는 위치 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chuk|Hide")
 	TObjectPtr<UArrowComponent> HidePoint;
@@ -130,4 +140,10 @@ public:
 
 	// IChukInteractable
 	virtual void Interact_Implementation(AActor* InteractingActor) override;
+
+private:
+	/** 반투명으로 바꾸기 전 원래 재질 (컴포넌트별) */
+	TMap<TWeakObjectPtr<UMeshComponent>, TArray<TObjectPtr<UMaterialInterface>>> SavedMaterials;
+
+	void SetHiddenView(bool bHide);
 };

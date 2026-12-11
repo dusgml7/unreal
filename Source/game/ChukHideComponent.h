@@ -45,6 +45,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Hide")
 	bool bBlockWhenNoHidesLeft = true;
 
+	/** 켜져 있으면 숨을 수 없다 (최종 추격전 중. Chuk Game Director 가 자동으로 켬) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Hide")
+	bool bHidingDisabled = false;
+
 	/** 켜면 숨을 때 캐릭터를 은신처 안(Hide Point)으로 옮기고 이동을 막는다 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Hide")
 	bool bMoveCharacterIntoSpot = true;

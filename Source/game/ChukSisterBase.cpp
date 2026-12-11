@@ -2,7 +2,16 @@
 
 #include "ChukSisterBase.h"
 
+#include "AIController.h"
+#include "ChukGameDirector.h"
+#include "ChukHideComponent.h"
 #include "Components/AudioComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "NavigationSystem.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "Sound/SoundAttenuation.h"
@@ -11,7 +20,14 @@
 
 AChukSisterBase::AChukSisterBase()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+
+	AIControllerClass = AAIController::StaticClass();
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+	bUseControllerRotationYaw = false;
+	GetCharacterMovement()->bOrientRotationToMovement = true;
+	GetCharacterMovement()->RotationRate = FRotator(0.f, 540.f, 0.f);
+	GetCharacterMovement()->MaxWalkSpeed = ApproachSpeed;
 
 	SisterAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("SisterAudio"));
 	SisterAudio->SetupAttachment(GetCapsuleComponent());
@@ -26,6 +42,33 @@ void AChukSisterBase::BeginPlay()
 	if (SoundAttenuation)
 	{
 		SisterAudio->AttenuationSettings = SoundAttenuation;
+	}
+	else
+	{
+		// 에셋 없이 거리 감쇠 직접 지정: 가까울수록 크게, Sound Falloff Distance 밖에서는 안 들림
+		SisterAudio->bOverrideAttenuation = true;
+		SisterAudio->AttenuationOverrides.bAttenuate = true;
+		SisterAudio->AttenuationOverrides.bSpatialize = true;
+		SisterAudio->AttenuationOverrides.AttenuationShape = EAttenuationShape::Sphere;
+		SisterAudio->AttenuationOverrides.AttenuationShapeExtents = FVector(200.f, 0.f, 0.f);
+		SisterAudio->AttenuationOverrides.FalloffDistance = SoundFalloffDistance;
+	}
+
+	// 문(태그 PassThroughTag)은 통과
+	if (!PassThroughTag.IsNone())
+	{
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			if (It->ActorHasTag(PassThroughTag))
+			{
+				GetCapsuleComponent()->IgnoreActorWhenMoving(*It, true);
+			}
+		}
+	}
+
+	if (RunAnimation && GetMesh())
+	{
+		GetMesh()->PlayAnimation(RunAnimation, true);
 	}
 
 	if (bAutoStartSounds)
@@ -101,5 +144,177 @@ void AChukSisterBase::HandleSoundFinished()
 	else if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().SetTimer(NextSoundTimer, this, &AChukSisterBase::PlayNextSound, Delay, false);
+	}
+}
+
+// ===================== AI =====================
+
+void AChukSisterBase::SetAIActive(bool bActive)
+{
+	bAIActive = bActive;
+	if (!bActive)
+	{
+		if (AAIController* AI = Cast<AAIController>(GetController()))
+		{
+			AI->StopMovement();
+		}
+		SetChasing(false);
+	}
+}
+
+void AChukSisterBase::SetForceChase(bool bForce)
+{
+	bForceChase = bForce;
+	RepathTimer = 0.f;
+}
+
+void AChukSisterBase::StartDash(float Multiplier, float Duration)
+{
+	DashMultiplier = FMath::Max(0.1f, Multiplier);
+	DashRemaining = FMath::Max(0.f, Duration);
+}
+
+void AChukSisterBase::SetChasing(bool bNewChasing)
+{
+	if (bChasing == bNewChasing)
+	{
+		return;
+	}
+	bChasing = bNewChasing;
+	RepathTimer = 0.f;
+	if (bChasing)
+	{
+		OnChaseStarted();
+	}
+	else
+	{
+		OnChaseEnded();
+	}
+}
+
+void AChukSisterBase::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (RunAnimation && GetMesh())
+	{
+		GetMesh()->SetPlayRate(FMath::Clamp(GetVelocity().Size2D() / RunAnimReferenceSpeed, 0.f, 2.f));
+	}
+
+	if (!bAIActive)
+	{
+		return;
+	}
+
+	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!Player)
+	{
+		return;
+	}
+
+	const UChukHideComponent* Hide = Player->FindComponentByClass<UChukHideComponent>();
+	const bool bPlayerHidden = Hide && Hide->IsHiding();
+	const float Dist = FVector::Dist(GetActorLocation(), Player->GetActorLocation());
+
+	// 추격 상태
+	if (bForceChase)
+	{
+		SetChasing(true);
+	}
+	else if (!bChasing)
+	{
+		if (!bPlayerHidden && Dist <= DetectRadius)
+		{
+			SetChasing(true);
+		}
+	}
+	else if (bPlayerHidden || Dist > LoseRadius)
+	{
+		SetChasing(false);
+	}
+
+	// 잡기
+	if (!bPlayerHidden && Dist <= CatchRadius)
+	{
+		SetAIActive(false);
+		OnCaughtPlayer(Player);
+		if (AChukGameDirector* Director = AChukGameDirector::Find(this))
+		{
+			Director->TriggerGameOver(EChukGameOverReason::Caught);
+		}
+		return;
+	}
+
+	// 속도
+	DashRemaining = FMath::Max(0.f, DashRemaining - DeltaSeconds);
+	const float Dash = DashRemaining > 0.f ? DashMultiplier : 1.f;
+	GetCharacterMovement()->MaxWalkSpeed = (bChasing ? ChaseSpeed : ApproachSpeed) * Dash;
+
+	MoveTowards(Player, bPlayerHidden && !bForceChase, DeltaSeconds);
+}
+
+void AChukSisterBase::MoveTowards(APawn* Player, bool bPlayerHidden, float DeltaSeconds)
+{
+	AAIController* AI = Cast<AAIController>(GetController());
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	const bool bHasNav = Nav && Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) != nullptr;
+
+	// 쫓는 중인데 거의 움직이지 못하면 (길이 끊긴 곳 등) 잠깐 직진
+	if (!bPlayerHidden && GetVelocity().Size2D() < 10.f)
+	{
+		StuckTime += DeltaSeconds;
+	}
+	else
+	{
+		StuckTime = 0.f;
+	}
+	if (StuckTime > 1.f)
+	{
+		bDirectMove = true;
+	}
+
+	// 길찾기 영역이 없거나 길을 못 찾으면 플레이어 쪽으로 직진 (벽에는 막힘)
+	if (!AI || !bHasNav || (bDirectMove && !bPlayerHidden))
+	{
+		const FVector Dir = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		AddMovementInput(Dir, 1.f);
+		RepathTimer -= DeltaSeconds;
+		if (RepathTimer <= 0.f)
+		{
+			// 가끔 다시 길찾기를 시도
+			RepathTimer = RepathInterval * 4.f;
+			bDirectMove = false;
+			StuckTime = 0.f;
+		}
+		return;
+	}
+
+	RepathTimer -= DeltaSeconds;
+	const bool bIdle = AI->GetMoveStatus() == EPathFollowingStatus::Idle;
+	if (RepathTimer > 0.f && !bIdle)
+	{
+		return;
+	}
+	RepathTimer = RepathInterval;
+
+	if (bPlayerHidden)
+	{
+		// 숨은 플레이어 주변을 돌아다님 (도착하면 다음 지점)
+		if (!bWandering || bIdle)
+		{
+			FNavLocation Point;
+			if (Nav->GetRandomReachablePointInRadius(Player->GetActorLocation(), HiddenWanderRadius, Point))
+			{
+				AI->MoveToLocation(Point.Location, 50.f);
+				bWandering = true;
+			}
+		}
+		return;
+	}
+
+	bWandering = false;
+	if (AI->MoveToActor(Player, CatchRadius * 0.5f, true, true, false) == EPathFollowingRequestResult::Failed)
+	{
+		bDirectMove = true;
 	}
 }
