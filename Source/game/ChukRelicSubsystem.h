@@ -45,7 +45,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FChukRelicEvent);
  *   - 아무 블루프린트(레벨 블루프린트, 캐릭터 등)에서 우클릭 → "Get ChukRelicSubsystem" 노드
  *   - 그 핀에서 "Bind Event to On Difficulty Increased" 등으로 이벤트 연결
  *     (레벨 블루프린트의 Event BeginPlay 에서 바인딩하는 것을 추천)
- *   - 유품 줍기는 AChukRelicPickup 블루프린트가 자동으로 Find Relic 을 호출한다.
+ *   - 유품 배치·줍기는 RelicManager / RelicActor (BP_Relic_*) 가 담당하고, 주울 때 자동으로 Find Relic 을 호출한다.
  */
 UCLASS()
 class GAME_API UChukRelicSubsystem : public UWorldSubsystem

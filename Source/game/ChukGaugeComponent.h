@@ -167,6 +167,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sanity", meta = (ClampMin = "0"))
 	float SanityRecoveryPerSecond = 0.f;
 
+	/**
+	 * 자매·어둠과 상관없이 항상 1초마다 줄어드는 정신력 양 (궁 안에 있는 것만으로 서서히 지침).
+	 * 0 이면 끔. 숨어 있는 동안에도 줄어든다 (기획서: 숨어도 정신력은 감소).
+	 */
+	// TODO(기획 확인): 기본 감소 속도 (지금은 임시로 1초에 0.2 → 약 8분 20초면 0. 공포 상승과 같은 속도)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sanity", meta = (ClampMin = "0"))
+	float PassiveSanityDrainPerSecond = 0.2f;
+
+	/** 자매·어둠과 상관없이 항상 1초마다 오르는 공포 양. 0 이면 끔 */
+	// TODO(기획 확인): 공포 기본 상승 속도 (지금은 임시로 정신력 감소와 같은 1초에 0.2)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Fear", meta = (ClampMin = "0"))
+	float PassiveFearRisePerSecond = 0.2f;
+
 	// 청취 반경은 자매마다 다르게 줄 수 있도록 AChukSisterBase 의 Hearing Radius 에서 지정한다.
 
 	/** 정신력 단계 경계값. 정신력이 이 값 "이하"이면 그 단계. 기본 66 / 33 / 0 → 1 / 2 / 3단계 */
@@ -206,15 +219,15 @@ public:
 
 	/** 달리는 동안 1초마다 줄어드는 양 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Run", meta = (ClampMin = "0"))
-	float RunStaminaDrainPerSecond = 20.f;
+	float RunStaminaDrainPerSecond = 10.f; // 100 / 10 = 10초 동안 달릴 수 있음
 
 	/** 달리지 않을 때 1초마다 회복되는 양 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Run", meta = (ClampMin = "0"))
-	float RunStaminaRecoveryPerSecond = 10.f;
+	float RunStaminaRecoveryPerSecond = 5.f; // 0 → 100 회복에 20초
 
 	/** 0이 되어 탈진한 뒤, 이 값까지 차야 다시 달릴 수 있다 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Run", meta = (ClampMin = "0"))
-	float RunExhaustRecoverThreshold = 30.f;
+	float RunExhaustRecoverThreshold = 50.f; // 다 쓰면 10초 동안 못 뜀
 	// ===================== 웅크리기 =====================
 	// 키(기본 왼쪽 Ctrl)는 AChukPlayerController 가 캐릭터의 Crouch / Un Crouch 로 연결한다.
 	// 애니메이션 블루프린트에서는 캐릭터의 "Is Crouched" 값을 읽어 웅크리기 동작으로 바꾸면 된다.

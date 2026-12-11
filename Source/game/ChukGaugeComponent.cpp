@@ -145,6 +145,16 @@ void UChukGaugeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		}
 	}
 
+	// 3-1) 기본 변화: 아무 일이 없어도 정신력은 서서히 감소, (설정 시) 공포는 서서히 증가
+	if (PassiveSanityDrainPerSecond > 0.f)
+	{
+		SetSanityInternal(Sanity - PassiveSanityDrainPerSecond * DeltaTime);
+	}
+	if (PassiveFearRisePerSecond > 0.f)
+	{
+		SetFearInternal(Fear + PassiveFearRisePerSecond * DeltaTime);
+	}
+
 	// 4) 어둠 (등불이 다 꺼짐): 자매가 없어도 일정 간격마다 정신력 감소 + 공포 증가
 	//    은신처에 숨어 있는 동안은 적용 안 함 (기획 확정)
 	const UChukHideComponent* Hide = GetOwner() ? GetOwner()->FindComponentByClass<UChukHideComponent>() : nullptr;

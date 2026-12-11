@@ -49,6 +49,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sight")
 	TEnumAsByte<ECollisionChannel> SightTraceChannel = ECC_Visibility;
 
+	/** 시선이 물체 바로 옆(이 거리 cm 안)에서 막히면 가려지지 않은 것으로 침 — 바닥에 놓인 물체가 바닥에 가려진 것으로 잘못 판정되는 것 방지 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sight", meta = (ClampMin = "0"))
+	float SightBlockTolerance = 40.f;
+
+	/** 켜면 플레이 중 화면 왼쪽 위에 판정 상태(거리, 화면 안, 가린 물체, 본 시간)를 표시 — 테스트용 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sight")
+	bool bShowSightDebug = false;
+
 	/** 켜면 발동 후 사라짐. 끄면 그 자리에 남고 다시는 발동하지 않음 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sight")
 	bool bDestroyAfterSeen = true;
@@ -70,5 +78,5 @@ private:
 	bool bTriggered = false;
 	float SeenTime = 0.f;
 
-	bool IsSeenBy(const APawn* Viewer) const;
+	bool IsSeenBy(const APawn* Viewer, FString* OutDebug = nullptr) const;
 };
