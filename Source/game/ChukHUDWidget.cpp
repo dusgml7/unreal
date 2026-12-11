@@ -8,8 +8,17 @@
 #include "ChukInventoryComponent.h"
 #include "ChukItemWidgets.h"
 #include "ChukRelicPanelWidget.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Engine/World.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/Pawn.h"
 
 void UChukHUDWidget::NativeConstruct()
@@ -40,6 +49,18 @@ void UChukHUDWidget::NativeConstruct()
 	{
 		PB_Run->SetPercent(1.f);
 	}
+
+	// 아이템 칸 / 유품 칸 만들기 (배경 그림 위 빈 상자에 아이콘+숫자 칸을 채움)
+	BuildSlots(item_slots, ItemSlotCount, ItemSlotPadding, ItemSlotViews);
+	BuildSlots(relic_slots, RelicSlotCount, RelicSlotPadding, RelicSlotViews);
+	if (UWorld* World = GetWorld())
+	{
+		if (UChukRelicSubsystem* Relics = World->GetSubsystem<UChukRelicSubsystem>())
+		{
+			Relics->OnRelicStateChanged.AddUniqueDynamic(this, &UChukHUDWidget::HandleRelicStateChanged);
+		}
+	}
+	RefreshRelicSlots();
 
 	// 이미 연결돼 있으면 (컨트롤러가 먼저 불렀으면) 다시 할 필요 없음
 	if (!BoundGauge.IsValid())
@@ -76,10 +97,27 @@ void UChukHUDWidget::BindToPawn(APawn* Pawn)
 		HandleSanityChanged(Gauge->GetSanity());
 		HandleRunStaminaChanged(Gauge->GetRunStaminaPercent());
 	}
+	UChukInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<UChukInventoryComponent>() : nullptr;
 	if (ui_itembar)
 	{
-		ui_itembar->BindToInventory(Pawn ? Pawn->FindComponentByClass<UChukInventoryComponent>() : nullptr);
+		ui_itembar->BindToInventory(Inventory);
 	}
+
+	// 아이템 칸 (item_slots)
+	if (UChukInventoryComponent* Old = BoundInventory.Get())
+	{
+		Old->OnItemAdded.RemoveDynamic(this, &UChukHUDWidget::HandleItemChanged);
+		Old->OnHeldItemChanged.RemoveDynamic(this, &UChukHUDWidget::HandleItemChanged);
+		Old->OnItemUsesChanged.RemoveDynamic(this, &UChukHUDWidget::HandleItemUsesChanged);
+	}
+	BoundInventory = Inventory;
+	if (Inventory)
+	{
+		Inventory->OnItemAdded.AddDynamic(this, &UChukHUDWidget::HandleItemChanged);
+		Inventory->OnHeldItemChanged.AddDynamic(this, &UChukHUDWidget::HandleItemChanged);
+		Inventory->OnItemUsesChanged.AddDynamic(this, &UChukHUDWidget::HandleItemUsesChanged);
+	}
+	RefreshItemSlots();
 
 	if (UChukHideComponent* Old = BoundHide.Get())
 	{
@@ -127,4 +165,200 @@ void UChukHUDWidget::HandleHideCountChanged(int32 Remaining)
 	{
 		ui_hidecount->SetText(FText::AsNumber(Remaining));
 	}
+}
+
+void UChukHUDWidget::NativeDestruct()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UChukRelicSubsystem* Relics = World->GetSubsystem<UChukRelicSubsystem>())
+		{
+			Relics->OnRelicStateChanged.RemoveDynamic(this, &UChukHUDWidget::HandleRelicStateChanged);
+		}
+	}
+	Super::NativeDestruct();
+}
+
+// ===================== 아이템 칸 / 유품 칸 =====================
+
+void UChukHUDWidget::BuildSlots(UPanelWidget* Panel, int32 Count, const FMargin& CellPadding, TArray<FSlotView>& OutViews)
+{
+	OutViews.Reset();
+	if (!Panel || !WidgetTree)
+	{
+		return;
+	}
+
+	// Designer 에서 상자 안에 칸을 직접 놓았으면 그걸 그대로 쓴다 (칸마다 위치·크기를 따로 조절 가능).
+	// 칸 하나 = 아무 위젯(Overlay, Size Box 등) 안에 Image 1개 + (선택) Text 1개. 순서 = Hierarchy 위에서부터
+	if (Panel->GetChildrenCount() > 0)
+	{
+		for (int32 Index = 0; Index < Panel->GetChildrenCount(); ++Index)
+		{
+			FSlotView View{ nullptr, nullptr };
+			UWidget* Child = Panel->GetChildAt(Index);
+			auto Visit = [&View](UWidget* Widget)
+			{
+				if (!View.Icon)
+				{
+					if (UImage* AsImage = Cast<UImage>(Widget)) { View.Icon = AsImage; }
+				}
+				if (!View.Count)
+				{
+					if (UTextBlock* AsText = Cast<UTextBlock>(Widget)) { View.Count = AsText; }
+				}
+			};
+			Visit(Child);
+			if (UPanelWidget* ChildPanel = Cast<UPanelWidget>(Child))
+			{
+				UWidgetTree::ForWidgetAndChildren(ChildPanel, Visit);
+			}
+			if (View.Icon || View.Count)
+			{
+				OutViews.Add(View);
+				SetSlotView(View, nullptr, FText::GetEmpty(), 1.f);
+			}
+		}
+		return;
+	}
+
+	// 상자가 비어 있으면 칸을 자동으로 만든다
+
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		// 칸 하나 = Overlay( 아이콘 Image + 오른쪽 아래 숫자 Text )
+		UOverlay* Cell = WidgetTree->ConstructWidget<UOverlay>();
+		UImage* Icon = WidgetTree->ConstructWidget<UImage>();
+		UTextBlock* CountText = WidgetTree->ConstructWidget<UTextBlock>();
+
+		if (UOverlaySlot* IconSlot = Cell->AddChildToOverlay(Icon))
+		{
+			IconSlot->SetHorizontalAlignment(HAlign_Fill);
+			IconSlot->SetVerticalAlignment(VAlign_Fill);
+		}
+		if (UOverlaySlot* TextSlot = Cell->AddChildToOverlay(CountText))
+		{
+			TextSlot->SetHorizontalAlignment(HAlign_Right);
+			TextSlot->SetVerticalAlignment(VAlign_Bottom);
+		}
+		FSlateFontInfo Font = CountText->GetFont();
+		Font.Size = SlotCountFontSize;
+		CountText->SetFont(Font);
+		CountText->SetColorAndOpacity(FSlateColor(SlotCountColor));
+		CountText->SetShadowOffset(FVector2D(1.f, 1.f));
+		CountText->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.8f));
+
+		// 상자 안에서 칸들이 같은 너비/높이로 나눠 갖도록
+		UPanelSlot* PanelSlot = Panel->AddChild(Cell);
+		if (UHorizontalBoxSlot* HSlot = Cast<UHorizontalBoxSlot>(PanelSlot))
+		{
+			HSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			HSlot->SetPadding(CellPadding);
+		}
+		else if (UVerticalBoxSlot* VSlot = Cast<UVerticalBoxSlot>(PanelSlot))
+		{
+			VSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			VSlot->SetPadding(CellPadding);
+		}
+
+		CreatedSlotWidgets.Add(Cell);
+		OutViews.Add({ Icon, CountText });
+		SetSlotView(OutViews.Last(), nullptr, FText::GetEmpty(), 1.f);
+	}
+}
+
+void UChukHUDWidget::SetSlotView(const FSlotView& View, UTexture2D* Icon, const FText& CountText, float Opacity)
+{
+	if (View.Icon)
+	{
+		if (Icon)
+		{
+			View.Icon->SetBrushFromTexture(Icon);
+			View.Icon->SetRenderOpacity(Opacity);
+			View.Icon->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			View.Icon->SetVisibility(ESlateVisibility::Hidden);
+		}
+	}
+	if (View.Count)
+	{
+		View.Count->SetText(CountText);
+		View.Count->SetVisibility(CountText.IsEmpty() ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
+	}
+}
+
+void UChukHUDWidget::RefreshItemSlots()
+{
+	UChukInventoryComponent* Inventory = BoundInventory.Get();
+
+	// 인벤토리 순서 = Starting Items 순서(숫자 키 1~4) → 주운 순서. 즉시 적용 아이템(쥐 사체·제웅)은 칸 없음
+	int32 ViewIndex = 0;
+	if (Inventory)
+	{
+		for (const FChukInventorySlot& Owned : Inventory->GetSlots())
+		{
+			if (ViewIndex >= ItemSlotViews.Num())
+			{
+				break;
+			}
+			FChukItemData Data;
+			if (!Inventory->GetItemData(Owned.ItemId, Data) || Data.bApplyOnPickup)
+			{
+				continue;
+			}
+
+			// 숫자: 횟수 제한 있는 아이템만 (남은 횟수 또는 개수). 등불처럼 무제한은 표시 안 함
+			const FText CountText = Data.MaxUses > 0 ? FText::AsNumber(Inventory->GetRemainingUses(Owned.ItemId)) : FText::GetEmpty();
+			const float Opacity = !Inventory->IsItemUsable(Owned.ItemId) ? EmptyItemOpacity
+				: (Inventory->GetHeldItem() == Owned.ItemId ? 1.f : NotHeldItemOpacity);
+			SetSlotView(ItemSlotViews[ViewIndex++], Data.Icon, CountText, Opacity);
+		}
+	}
+	for (; ViewIndex < ItemSlotViews.Num(); ++ViewIndex)
+	{
+		SetSlotView(ItemSlotViews[ViewIndex], nullptr, FText::GetEmpty(), 1.f);
+	}
+}
+
+void UChukHUDWidget::RefreshRelicSlots()
+{
+	const UWorld* World = GetWorld();
+	const UChukRelicSubsystem* Relics = World ? World->GetSubsystem<UChukRelicSubsystem>() : nullptr;
+
+	// 찾은 순서대로 위에서부터
+	int32 ViewIndex = 0;
+	if (Relics)
+	{
+		for (const EChukRelicType Relic : Relics->GetFoundOrder())
+		{
+			if (ViewIndex >= RelicSlotViews.Num())
+			{
+				break;
+			}
+			const TObjectPtr<UTexture2D>* Icon = RelicIcons.Find(Relic);
+			const float Opacity = Relics->GetRelicState(Relic) == EChukRelicState::Burned ? BurnedRelicOpacity : 1.f;
+			SetSlotView(RelicSlotViews[ViewIndex++], Icon ? Icon->Get() : nullptr, FText::GetEmpty(), Opacity);
+		}
+	}
+	for (; ViewIndex < RelicSlotViews.Num(); ++ViewIndex)
+	{
+		SetSlotView(RelicSlotViews[ViewIndex], nullptr, FText::GetEmpty(), 1.f);
+	}
+}
+
+void UChukHUDWidget::HandleItemChanged(FName ItemId)
+{
+	RefreshItemSlots();
+}
+
+void UChukHUDWidget::HandleItemUsesChanged(FName ItemId, int32 Remaining)
+{
+	RefreshItemSlots();
+}
+
+void UChukHUDWidget::HandleRelicStateChanged(EChukRelicType Relic, EChukRelicState NewState)
+{
+	RefreshRelicSlots();
 }

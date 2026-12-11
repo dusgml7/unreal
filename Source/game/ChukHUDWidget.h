@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "ChukRelicSubsystem.h"
 #include "ChukHUDWidget.generated.h"
 
 class APawn;
@@ -13,7 +14,11 @@ class UProgressBar;
 class UChukHideComponent;
 class UChukItemBarWidget;
 class UChukRelicPanelWidget;
+class UChukInventoryComponent;
+class UImage;
+class UPanelWidget;
 class UTextBlock;
+class UTexture2D;
 
 /**
  * 게이지 창 / 아이템 창 / 유품 창을 모은 메인 HUD.
@@ -34,6 +39,18 @@ class UTextBlock;
  *   3. 각 막대의 Percent 바인딩 제거 (Percent 옆 Bind ▼ → Remove Binding)
  *   4. 캐릭터 BP 에서 SetPercent 로 막대를 직접 바꾸던 노드도 지운다 (C++ 가 대신 함)
  *   → 위젯이 만들어지는 순간(캐릭터 BP 의 Create Widget 이든 컨트롤러든) 캐릭터와 자동 연결된다.
+ *
+ * ■ 아이템 칸 / 유품 칸 (WBP_PlayerHUD 처럼 칸이 그려진 배경 이미지 위에 아이콘을 얹는 방식)
+ *   1. 아이템 칸 배경 이미지 위에 Horizontal Box 를 놓고 이름 "item_slots" — 그려진 칸 8개를 딱 덮는 크기로
+ *   2. 유품 칸 배경 이미지 위에 Vertical Box 를 놓고 이름 "relic_slots" — 그려진 칸 4개를 딱 덮는 크기로
+ *   3. 칸을 하나씩 조절하려면: 상자 안에 Overlay 를 칸 수만큼 넣고, 각 Overlay 안에 Image(아이콘) 1개 + Text(숫자) 1개.
+ *      Text 는 오른쪽 아래 정렬. 칸 순서 = Hierarchy 위에서부터. 각 칸의 Padding·Size 를 따로 바꿀 수 있다.
+ *      상자를 비워 두면 C++ 가 Item Slot Count 만큼 칸을 자동으로 만든다.
+ *      · 아이템 칸: 왼쪽부터 Starting Items 순서(숫자 키 1~4) → 그다음 주운 순서
+ *      · 칸 오른쪽 아래 숫자 = 남은 사용 횟수 또는 개수 (등불처럼 횟수 제한 없는 아이템은 표시 안 함)
+ *      · 유품 칸: 찾은 순서대로 위에서부터
+ *   4. 아이콘 그림: 아이템은 DT_ChukItems 의 Icon, 유품은 Class Defaults 의 Relic Icons
+ *   5. 칸 사이 간격이 그림과 안 맞으면 Class Defaults 의 Item Slot Padding / Relic Slot Padding 으로 맞춘다
  */
 UCLASS(Abstract)
 class GAME_API UChukHUDWidget : public UUserWidget
@@ -79,6 +96,68 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI", meta = (EditCondition = "bOverrideGaugeFillColor"))
 	FLinearColor GaugeFillColor = FLinearColor(0.35f, 0.35f, 0.35f, 1.f);
 
+	// ----- 아이템 칸 / 유품 칸 (배경 그림 위에 아이콘을 얹는 방식) -----
+
+	/** 아이템 칸 상자 (이름 "item_slots", Horizontal Box, 선택) */
+	UPROPERTY(BlueprintReadOnly, Category = "Chuk|UI", meta = (BindWidgetOptional))
+	TObjectPtr<UPanelWidget> item_slots;
+
+	/** 유품 칸 상자 (이름 "relic_slots", Vertical Box, 선택) */
+	UPROPERTY(BlueprintReadOnly, Category = "Chuk|UI", meta = (BindWidgetOptional))
+	TObjectPtr<UPanelWidget> relic_slots;
+
+	/** 아이템 칸 수 (배경 그림에 그려진 칸 수). item_slots 안에 칸을 직접 놓았으면 무시하고 놓은 칸 수를 씀 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots", meta = (ClampMin = "1"))
+	int32 ItemSlotCount = 8;
+
+	/** 유품 칸 수 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots", meta = (ClampMin = "1"))
+	int32 RelicSlotCount = 4;
+
+	/** 아이템 칸 하나의 안쪽 여백 (아이콘이 칸 테두리에 닿지 않게) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots")
+	FMargin ItemSlotPadding = FMargin(6.f);
+
+	/** 유품 칸 하나의 안쪽 여백 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots")
+	FMargin RelicSlotPadding = FMargin(6.f);
+
+	/** 칸 오른쪽 아래 숫자 글자 크기 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots", meta = (ClampMin = "4"))
+	int32 SlotCountFontSize = 12;
+
+	/** 칸 오른쪽 아래 숫자 색 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots")
+	FLinearColor SlotCountColor = FLinearColor::White;
+
+	/** 다 써서 쓸 수 없는 아이템의 아이콘 투명도 */
+	// TODO(기획 확인): 다 쓴 아이템을 칸에 남길지, 흐리게 할지, 빼 버릴지
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots", meta = (ClampMin = "0", ClampMax = "1"))
+	float EmptyItemOpacity = 0.35f;
+
+	/** 손에 들지 않은 아이템의 아이콘 투명도 (1 이면 강조 없음) */
+	// TODO(기획 확인): 손에 든 아이템 칸을 어떻게 강조할지
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots", meta = (ClampMin = "0", ClampMax = "1"))
+	float NotHeldItemOpacity = 0.7f;
+
+	/** 유품 아이콘 (꽃신 / 노리개 / 댕기 / 비녀) */
+	// TODO(기획 확인): 유품 아이콘 그림
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots")
+	TMap<EChukRelicType, TObjectPtr<UTexture2D>> RelicIcons;
+
+	/** 태운 유품 아이콘 투명도 */
+	// TODO(기획 확인): 태운 유품을 칸에서 어떻게 표시할지
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots", meta = (ClampMin = "0", ClampMax = "1"))
+	float BurnedRelicOpacity = 0.4f;
+
+	/** 아이템 칸 다시 그리기 (보통 자동) */
+	UFUNCTION(BlueprintCallable, Category = "Chuk|UI")
+	void RefreshItemSlots();
+
+	/** 유품 칸 다시 그리기 (보통 자동) */
+	UFUNCTION(BlueprintCallable, Category = "Chuk|UI")
+	void RefreshRelicSlots();
+
 	/** 플레이어 캐릭터의 게이지·인벤토리·숨기 컴포넌트와 연결 (플레이어 컨트롤러가 자동 호출) */
 	UFUNCTION(BlueprintCallable, Category = "Chuk|UI")
 	void BindToPawn(APawn* Pawn);
@@ -90,10 +169,37 @@ public:
 protected:
 	/** 위젯이 화면에 만들어질 때, 주인 플레이어의 캐릭터와 자동 연결 (캐릭터 BP 에서 Create Widget 으로 만들어도 동작) */
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 
 private:
 	TWeakObjectPtr<UChukHideComponent> BoundHide;
 	TWeakObjectPtr<UChukGaugeComponent> BoundGauge;
+	TWeakObjectPtr<UChukInventoryComponent> BoundInventory;
+
+	/** 칸 하나 = 아이콘 + 오른쪽 아래 숫자 */
+	struct FSlotView
+	{
+		TObjectPtr<UImage> Icon;
+		TObjectPtr<UTextBlock> Count;
+	};
+	TArray<FSlotView> ItemSlotViews;
+	TArray<FSlotView> RelicSlotViews;
+
+	/** C++ 가 만든 칸 위젯 (GC 보호용) */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UWidget>> CreatedSlotWidgets;
+
+	void BuildSlots(UPanelWidget* Panel, int32 Count, const FMargin& CellPadding, TArray<FSlotView>& OutViews);
+	static void SetSlotView(const FSlotView& View, UTexture2D* Icon, const FText& CountText, float Opacity);
+
+	UFUNCTION()
+	void HandleItemChanged(FName ItemId);
+
+	UFUNCTION()
+	void HandleItemUsesChanged(FName ItemId, int32 Remaining);
+
+	UFUNCTION()
+	void HandleRelicStateChanged(EChukRelicType Relic, EChukRelicState NewState);
 
 	UFUNCTION()
 	void HandleHideCountChanged(int32 Remaining);

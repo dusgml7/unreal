@@ -22,6 +22,7 @@ bool UChukRelicSubsystem::FindRelic(EChukRelicType Relic)
 	}
 
 	States[Index] = EChukRelicState::Found;
+	UpdateFoundOrder(Relic, States[Index]);
 	OnRelicStateChanged.Broadcast(Relic, States[Index]);
 
 	ResetPlayerHideCount();
@@ -94,7 +95,21 @@ void UChukRelicSubsystem::SetRelicState(EChukRelicType Relic, EChukRelicState Ne
 		return;
 	}
 	States[Index] = NewState;
+	UpdateFoundOrder(Relic, NewState);
 	OnRelicStateChanged.Broadcast(Relic, NewState);
+}
+
+void UChukRelicSubsystem::UpdateFoundOrder(EChukRelicType Relic, EChukRelicState NewState)
+{
+	// 미발견으로 돌아가면 목록에서 빼고, 발견/태움이면 처음 한 번만 뒤에 추가
+	if (NewState == EChukRelicState::NotFound)
+	{
+		FoundOrder.Remove(Relic);
+	}
+	else
+	{
+		FoundOrder.AddUnique(Relic);
+	}
 }
 
 void UChukRelicSubsystem::ResetPlayerHideCount()

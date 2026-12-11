@@ -100,6 +100,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Relic")
 	void SetRelicState(EChukRelicType Relic, EChukRelicState NewState);
 
+	/** 찾은 순서대로 정렬한 유품 목록 (유품 칸을 위에서부터 채울 때 사용) */
+	UFUNCTION(BlueprintPure, Category = "Chuk|Relic")
+	const TArray<EChukRelicType>& GetFoundOrder() const { return FoundOrder; }
+
 	static constexpr int32 RelicCount = 4;
 
 protected:
@@ -108,5 +112,9 @@ protected:
 private:
 	EChukRelicState States[RelicCount] = { EChukRelicState::NotFound, EChukRelicState::NotFound, EChukRelicState::NotFound, EChukRelicState::NotFound };
 
+	/** 찾은 순서 */
+	TArray<EChukRelicType> FoundOrder;
+
+	void UpdateFoundOrder(EChukRelicType Relic, EChukRelicState NewState);
 	void ResetPlayerHideCount();
 };
