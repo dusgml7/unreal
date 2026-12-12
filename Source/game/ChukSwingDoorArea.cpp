@@ -4,6 +4,7 @@
 
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
@@ -90,6 +91,16 @@ void AChukSwingDoorArea::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 0) 건물 묶음 BP 안의 조각(인스턴스) 문·벽을 따로 떼어 냄
+	if (bIncludeInstancedMeshes)
+	{
+		DetachInstances(MeshKeywords);
+		if (bClearWallsAtDoors)
+		{
+			DetachInstances(WallMeshKeywords);
+		}
+	}
+
 	// 1) 대상 모형 모으기
 	struct FPanelInfo
 	{
@@ -126,24 +137,36 @@ void AChukSwingDoorArea::BeginPlay()
 		Panels.Add(Info);
 	}
 
-	// 2) 짝 찾기 (같은 벽에서 옆에 바로 붙은 문짝)
+	// 2) 짝 찾기 (같은 벽에서 옆에 붙은 문짝끼리, 가까운 것부터)
 	TArray<int32> Partner;
 	Partner.Init(INDEX_NONE, Panels.Num());
-	for (int32 i = 0; i < Panels.Num(); ++i)
 	{
-		for (int32 j = i + 1; j < Panels.Num(); ++j)
+		struct FCand { int32 A; int32 B; float Dist; };
+		TArray<FCand> Cands;
+		for (int32 i = 0; i < Panels.Num(); ++i)
 		{
-			if (Partner[i] != INDEX_NONE || Partner[j] != INDEX_NONE || !Panels[i].Axis.Equals(Panels[j].Axis))
+			for (int32 j = i + 1; j < Panels.Num(); ++j)
 			{
-				continue;
+				if (!Panels[i].Axis.Equals(Panels[j].Axis))
+				{
+					continue;
+				}
+				const FVector D = Panels[j].Center - Panels[i].Center;
+				const float Along = FMath::Abs(FVector::DotProduct(D, Panels[i].Axis));
+				const FVector Off = D - FVector::DotProduct(D, Panels[i].Axis) * Panels[i].Axis;
+				if (Off.Size() < 20.f && Along <= Panels[i].HalfWidth + Panels[j].HalfWidth + 15.f)
+				{
+					Cands.Add({ i, j, Along });
+				}
 			}
-			const FVector D = Panels[j].Center - Panels[i].Center;
-			const float Along = FVector::DotProduct(D, Panels[i].Axis);
-			const FVector Off = D - Along * Panels[i].Axis;
-			if (FMath::Abs(FMath::Abs(Along) - (Panels[i].HalfWidth + Panels[j].HalfWidth)) < 15.f && Off.Size() < 15.f)
+		}
+		Cands.Sort([](const FCand& L, const FCand& R) { return L.Dist < R.Dist; });
+		for (const FCand& C : Cands)
+		{
+			if (Partner[C.A] == INDEX_NONE && Partner[C.B] == INDEX_NONE)
 			{
-				Partner[i] = j;
-				Partner[j] = i;
+				Partner[C.A] = C.B;
+				Partner[C.B] = C.A;
 			}
 		}
 	}
@@ -265,4 +288,80 @@ void AChukSwingDoorArea::ClearWallsAtDoors(const TArray<FBox>& DoorBoxes)
 		}
 	}
 	UE_LOG(LogTemp, Log, TEXT("[ChukSwingDoorArea] %s: 문 자리 벽 %d 개가 길을 막지 않게 함"), *GetName(), Count);
+}
+
+void AChukSwingDoorArea::DetachInstances(const TArray<FString>& Keywords)
+{
+	int32 Count = 0;
+	TArray<UInstancedStaticMeshComponent*> Components;
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		TArray<UInstancedStaticMeshComponent*> Found;
+		It->GetComponents<UInstancedStaticMeshComponent>(Found);
+		Components.Append(Found);
+	}
+
+	for (UInstancedStaticMeshComponent* Ism : Components)
+	{
+		UStaticMesh* StaticMesh = Ism ? Ism->GetStaticMesh() : nullptr;
+		if (!StaticMesh)
+		{
+			continue;
+		}
+		const FString MeshName = StaticMesh->GetName();
+		bool bMatch = false;
+		for (const FString& Keyword : Keywords)
+		{
+			bMatch |= !Keyword.IsEmpty() && MeshName.Contains(Keyword);
+		}
+		if (!bMatch)
+		{
+			continue;
+		}
+
+		TArray<int32> ToRemove;
+		for (int32 Index = 0; Index < Ism->GetInstanceCount(); ++Index)
+		{
+			FTransform Xform;
+			if (!Ism->GetInstanceTransform(Index, Xform, true))
+			{
+				continue;
+			}
+			const FVector Center = StaticMesh->GetBounds().GetBox().TransformBy(Xform).GetCenter();
+			if (!IsInside(Center))
+			{
+				continue;
+			}
+
+			// 같은 모양·재질·충돌의 움직일 수 있는 모형을 그 자리에 만든다
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AStaticMeshActor* Proxy = GetWorld()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Xform, Params);
+			if (!Proxy)
+			{
+				continue;
+			}
+			UStaticMeshComponent* Mesh = Proxy->GetStaticMeshComponent();
+			Mesh->SetMobility(EComponentMobility::Movable);
+			Mesh->SetStaticMesh(StaticMesh);
+			for (int32 Slot = 0; Slot < Ism->GetNumMaterials(); ++Slot)
+			{
+				Mesh->SetMaterial(Slot, Ism->GetMaterial(Slot));
+			}
+			Mesh->SetCollisionProfileName(Ism->GetCollisionProfileName());
+			Mesh->SetCollisionEnabled(Ism->GetCollisionEnabled());
+			Mesh->SetCollisionResponseToChannels(Ism->GetCollisionResponseToChannels());
+			Proxy->SetActorTransform(Xform);
+			ToRemove.Add(Index);
+			++Count;
+		}
+		if (ToRemove.Num() > 0)
+		{
+			Ism->RemoveInstances(ToRemove);
+		}
+	}
+	if (Count > 0)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[ChukSwingDoorArea] %s: 건물 조각 %d 개를 따로 떼어 냄"), *GetName(), Count);
+	}
 }
