@@ -133,6 +133,15 @@ void AChukHideSpot::SetHiddenView(bool bHide)
 {
 	if (!HiddenViewMaterial)
 	{
+		if (bHideModelWhenNoMaterial)
+		{
+			TArray<UMeshComponent*> AllMeshes;
+			GetComponents<UMeshComponent>(AllMeshes);
+			for (UMeshComponent* MeshComp : AllMeshes)
+			{
+				MeshComp->SetHiddenInGame(bHide);
+			}
+		}
 		return;
 	}
 	TArray<UMeshComponent*> Meshes;

@@ -130,6 +130,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
 	float LoseRadius = 2000.f;
 
+	/** 켜면 벽·닫힌 문 너머의 플레이어는 발견하지 못함 (눈에 보여야 추격 시작) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI")
+	bool bDetectNeedsLineOfSight = true;
+
+	/** 추격 중 플레이어가 이 시간(초) 동안 계속 안 보이면 추격을 포기 (0 = 안 씀) */
+	// TODO(기획 확인): 어그로 풀리는 시간 (임시 3초)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float LoseSightTime = 3.f;
+
+	/** 추격을 포기한 뒤 이 시간(초) 동안은 다시 발견하지 않음 */
+	// TODO(기획 확인): 어그로 풀린 뒤 다시 찾기까지 쉬는 시간 (임시 3초)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float RedetectCooldown = 3.f;
+
 	/** 이 거리(cm) 안까지 오면 잡힘 → 게임 오버 */
 	// TODO(기획 확인): 잡는 거리 (임시 1.2m)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
@@ -246,6 +260,9 @@ private:
 	bool bWandering = false;
 	bool bWasPlayerHidden = false;
 	float CatchGraceRemaining = 0.f;
+	float UnseenTime = 0.f;
+	float RedetectRemaining = 0.f;
+	bool HasLineOfSightTo(const APawn* Player) const;
 	float StuckTime = 0.f;
 	bool bDirectMove = false;
 

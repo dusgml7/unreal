@@ -104,6 +104,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Hide|Effect")
 	TObjectPtr<UMaterialInterface> HiddenViewMaterial = nullptr;
 
+	/** 반투명 재질이 비어 있으면, 숨어 있는 동안 은신처 모델을 아예 안 보이게 해서 바깥을 볼 수 있게 한다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Hide|Effect")
+	bool bHideModelWhenNoMaterial = true;
+
 	/** 숨었을 때 캐릭터가 놓이는 위치 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chuk|Hide")
 	TObjectPtr<UArrowComponent> HidePoint;
