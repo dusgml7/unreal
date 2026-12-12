@@ -8,6 +8,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "TimerManager.h"
 
 UChukHeldItemComponent::UChukHeldItemComponent()
 {
@@ -35,6 +36,12 @@ void UChukHeldItemComponent::BeginPlay()
 	Inventory->OnHeldItemChanged.AddDynamic(this, &UChukHeldItemComponent::HandleHeldItemChanged);
 	Inventory->OnItemUsed.AddDynamic(this, &UChukHeldItemComponent::HandleItemUsed);
 	RefreshHeldItem();
+
+	// 등불 액터는 캐릭터 블루프린트의 BeginPlay 에서 늦게 붙을 수 있어서 잠깐 뒤에 한 번 더 맞춘다
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(LanternRefreshTimer, this, &UChukHeldItemComponent::RefreshLanternVisibility, 0.3f, false);
+	}
 }
 
 void UChukHeldItemComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -111,6 +118,8 @@ void UChukHeldItemComponent::RefreshHeldItem()
 		SetStaticMesh(bHasData ? Data.HeldMesh.Get() : nullptr);
 	}
 
+	RefreshLanternVisibility();
+
 	if (ShownItemId != HeldId)
 	{
 		ShownItemId = HeldId;
@@ -161,4 +170,35 @@ void UChukHeldItemComponent::DestroyAllHeldActors()
 	}
 	HeldActorCache.Empty();
 	HeldActor = nullptr;
+}
+
+void UChukHeldItemComponent::RefreshLanternVisibility()
+{
+	AActor* Owner = GetOwner();
+	if (!Owner || LanternActorNameKeyword.IsEmpty())
+	{
+		return;
+	}
+
+	const bool bShowLantern = Inventory && Inventory->IsHoldingLantern();
+
+	// 캐릭터에 붙은 액터(붙은 것에 또 붙은 것 포함) 중 이름에 키워드가 들어간 것만
+	TArray<AActor*> Attached;
+	Owner->GetAttachedActors(Attached, true, true);
+	for (AActor* Actor : Attached)
+	{
+		if (!IsValid(Actor) || Actor == HeldActor)
+		{
+			continue;
+		}
+		bool bIsCached = false;
+		for (const TPair<FName, TObjectPtr<AActor>>& Pair : HeldActorCache)
+		{
+			bIsCached |= (Pair.Value == Actor);
+		}
+		if (!bIsCached && Actor->GetClass()->GetName().Contains(LanternActorNameKeyword))
+		{
+			Actor->SetActorHiddenInGame(!bShowLantern);
+		}
+	}
 }

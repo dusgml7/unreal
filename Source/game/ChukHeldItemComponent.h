@@ -51,6 +51,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Chuk|Held")
 	AActor* GetHeldActor() const { return HeldActor; }
 
+	/**
+	 * 캐릭터에 따로 붙어 있는 등불 액터(예: BP_MyCharacter 가 손에 붙이는 BP_HandleLantern)를 찾을 때 쓰는 이름.
+	 * 클래스 이름에 이 글자가 들어간 액터는 "등불"로 보고, 등불을 손에 들었을 때만 보이게 한다.
+	 * (다른 아이템을 들면 등불은 숨겨져서 손에는 항상 하나만 보임) 비워 두면 이 기능을 끈다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Held")
+	FString LanternActorNameKeyword = TEXT("Lantern");
+
+	/** 등불 액터를 지금 손에 든 아이템에 맞게 보이기/숨기기 (보통은 자동이라 부를 필요 없음) */
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Held")
+	void RefreshLanternVisibility();
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -73,6 +85,8 @@ private:
 	void DestroyAllHeldActors();
 
 	FName ShownItemId;
+
+	FTimerHandle LanternRefreshTimer;
 
 	UFUNCTION()
 	void HandleHeldItemChanged(FName ItemId);
