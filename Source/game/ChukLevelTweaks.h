@@ -84,6 +84,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Doorway", meta = (ClampMin = "50"))
 	float MaxBlockerHalfSize = 450.f;
 
+	// ===================== 팀원 블루프린트 빈 변수 채우기 =====================
+
+	/**
+	 * 이 글자가 클래스 이름에 들어간 액터(예: 두루마리 BP_Scroll)의 Reader 같은 "읽는 사람" 변수가
+	 * 비어 있으면 플레이어 캐릭터로 채운다.
+	 * (BP_Scroll 이 게임 시작 직후 비어 있는 Reader 를 읽어서 "Accessed None" 오류가 나던 것 해결)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|BlueprintFix")
+	TArray<FString> ReaderFixClassKeywords = { TEXT("BP_Scroll") };
+
+	/** 채울 변수 이름 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|BlueprintFix")
+	TArray<FName> ReaderFixPropertyNames = { TEXT("Reader") };
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -93,4 +107,6 @@ private:
 	void ClearDoorwayBlockers();
 	bool IsDoorActor(const AActor* Actor) const;
 	FTimerHandle DoorwayTimer;
+	FTimerHandle ReaderFixTimer;
+	void FillEmptyReaders();
 };

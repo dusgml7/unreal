@@ -8,6 +8,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
+#include "Kismet/GameplayStatics.h"
 #include "Engine/OverlapResult.h"
 #include "TimerManager.h"
 
@@ -47,6 +48,10 @@ void AChukLevelTweaks::AddLamp(const FBox& Bounds)
 void AChukLevelTweaks::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 팀원 BP 의 빈 Reader 변수 채우기: 바로 한 번 + 캐릭터가 바뀔 때(부활 등)를 위해 1초마다
+	FillEmptyReaders();
+	GetWorldTimerManager().SetTimer(ReaderFixTimer, this, &AChukLevelTweaks::FillEmptyReaders, 1.f, true);
 
 	int32 LampCount = 0;
 	int32 PassCount = 0;
@@ -242,4 +247,38 @@ void AChukLevelTweaks::ClearDoorwayBlockers()
 		}
 	}
 	UE_LOG(LogTemp, Log, TEXT("[ChukLevelTweaks] 문 BP %d 개 검사, 문 자리를 막던 조각 %d 개 통과시킴"), Doors, Cleared);
+}
+
+void AChukLevelTweaks::FillEmptyReaders()
+{
+	if (ReaderFixClassKeywords.Num() == 0 || ReaderFixPropertyNames.Num() == 0)
+	{
+		return;
+	}
+	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!Player)
+	{
+		return;
+	}
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!NameMatches(Actor->GetClass()->GetName(), ReaderFixClassKeywords))
+		{
+			continue;
+		}
+		for (const FName& PropName : ReaderFixPropertyNames)
+		{
+			FObjectPropertyBase* Prop = FindFProperty<FObjectPropertyBase>(Actor->GetClass(), PropName);
+			if (!Prop || !Player->IsA(Prop->PropertyClass))
+			{
+				continue;
+			}
+			UObject* Current = Prop->GetObjectPropertyValue_InContainer(Actor);
+			if (!IsValid(Current))
+			{
+				Prop->SetObjectPropertyValue_InContainer(Actor, Player);
+			}
+		}
+	}
 }

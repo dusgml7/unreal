@@ -86,7 +86,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FChukCutsceneEvent);
  *   - 하나 더 놓고 Play On Begin Play 는 끄고, Play On Game Cleared 를 켠다.
  *     (유품을 다 태우면 컷신이 먼저 나오고, 끝난 뒤 엔딩 화면이 뜬다)
  *
- * ■ 컷신 중에는 플레이어 이동·시점이 막히고 HUD 가 숨는다. Skip Key(기본 스페이스)로 건너뛸 수 있다.
+ * ■ 컷신 중에는 플레이어 이동·시점이 막히고 화면 UI 가 숨는다. 컷신은 낮(아침)이고, Night After Cutscene 을 켜 두면 컷신이 끝나는 순간 밤(달빛)으로 바뀐다. Skip Key(기본 스페이스)로 건너뛸 수 있다.
  * ■ 끝날 때 On Cutscene Finished 이벤트 → 블루프린트에서 다음 연출 연결.
  */
 UCLASS(Blueprintable)
@@ -124,13 +124,57 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene", meta = (EditCondition = "bSkippable"))
 	FText SkipHintText = NSLOCTEXT("Chuk", "CutsceneSkip", "Space : 건너뛰기");
 
-	/** 컷신 중 HUD(게이지·아이템칸) 숨기기 */
+	/**
+	 * 컷신 중 화면의 UI 를 전부 숨기기 (게이지·아이템칸·E 아이콘 등, 블루프린트에서 띄운 위젯 포함).
+	 * 자막 위젯만 남고, 컷신이 끝나면 원래대로 다시 보인다.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene")
 	bool bHideHUD = true;
 
 	/** 컷신 중 플레이어 캐릭터 숨기기 (컷신에 플레이어 대역을 따로 넣을 때) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene")
 	bool bHidePlayer = false;
+
+	// ===================== 밤 조명 =====================
+
+	/** 컷신(아침)이 끝나면 맵을 밤으로 바꾸기 (해 → 달빛, 하늘·안개 어둡게). 이후 게임은 계속 밤 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene|Night")
+	bool bNightAfterCutscene = true;
+
+	/** 달빛 밝기 (맵의 Directional Light 밝기를 이 값으로, lux) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene|Night", meta = (EditCondition = "bNightAfterCutscene", ClampMin = "0"))
+	float NightMoonIntensity = 0.3f;
+
+	/** 달빛 색 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene|Night", meta = (EditCondition = "bNightAfterCutscene"))
+	FLinearColor NightMoonColor = FLinearColor(0.45f, 0.55f, 1.f);
+
+	/** 하늘빛(Sky Light) 밝기 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene|Night", meta = (EditCondition = "bNightAfterCutscene", ClampMin = "0"))
+	float NightSkyLightIntensity = 0.1f;
+
+	/** 안개 색 (낮의 밝은 안개 → 어두운 남색) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene|Night", meta = (EditCondition = "bNightAfterCutscene"))
+	FLinearColor NightFogColor = FLinearColor(0.004f, 0.006f, 0.015f);
+
+	/**
+	 * 밤에 화면 밝기(노출) 고정. 꺼 두면 눈이 어둠에 적응하듯 자동 노출이 화면을 다시 밝게 만들어 밤 같지 않다.
+	 * Night Exposure EV100 이 작을수록 화면이 밝고, 클수록 어둡다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene|Night", meta = (EditCondition = "bNightAfterCutscene"))
+	bool bLockNightExposure = true;
+
+	// TODO(기획 확인): 밤 화면 밝기 (지금 값은 임시)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene|Night", meta = (EditCondition = "bLockNightExposure"))
+	float NightExposureEV100 = 0.f;
+
+	/** 지금 밤 조명인지 */
+	UFUNCTION(BlueprintPure, Category = "Chuk|Cutscene|Night")
+	bool IsNightLighting() const { return bNightApplied; }
+
+	/** 밤 조명 켜기/끄기 (블루프린트에서 직접 불러도 됨) */
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Cutscene|Night")
+	void SetNightLighting(bool bNight);
 
 	/** 자막 */
 	// TODO(기획 확인): 왕의 대사 내용
@@ -183,12 +227,29 @@ private:
 	float Elapsed = 0.f;
 	int32 CurrentLine = INDEX_NONE;
 	TSet<int32> PlayedVoices;
-	ESlateVisibility SavedHUDVisibility = ESlateVisibility::SelfHitTestInvisible;
+	/** 컷신 동안 숨겨 둔 위젯과 원래 보이기 상태 */
+	TArray<TPair<TWeakObjectPtr<UUserWidget>, ESlateVisibility>> HiddenWidgets;
+
+	/** 밤으로 바꾸기 전 낮 조명 값 (끝나면 되돌리기용) */
+	struct FSavedLight
+	{
+		TWeakObjectPtr<UActorComponent> Comp;
+		float Intensity = 0.f;
+		FLinearColor Color = FLinearColor::White;
+	};
+	TArray<FSavedLight> SavedLights;
+	bool bNightApplied = false;
+
+	UPROPERTY()
+	TObjectPtr<class APostProcessVolume> NightExposureVolume;
 	FTimerHandle StartTimer;
 
 	UFUNCTION()
 	void HandleSequenceFinished();
 
 	void SetPlayerLocked(bool bLocked);
+
+	/** 지금 화면에 보이는 위젯을 숨기고 HiddenWidgets 에 기억 (컷신 도중 새로 뜬 위젯도 매 프레임 숨김) */
+	void HideVisibleWidgets();
 	void UpdateSubtitle();
 };

@@ -139,6 +139,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
 	float LoseSightTime = 3.f;
 
+	/**
+	 * 플레이어가 문을 닫아서 안 보이게 된 경우엔 이 시간(초)만에 추격 포기 (LoseSightTime 보다 짧게).
+	 * 길면 자매가 닫힌 문을 통과해 와서 다시 플레이어를 보게 된다.
+	 */
+	// TODO(기획 확인): 문 닫았을 때 어그로 풀리는 시간 (임시 0.5초)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float LoseSightTimeByDoor = 0.5f;
+
 	/** 추격을 포기한 뒤 이 시간(초) 동안은 다시 발견하지 않음 */
 	// TODO(기획 확인): 어그로 풀린 뒤 다시 찾기까지 쉬는 시간 (임시 3초)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
@@ -262,7 +270,8 @@ private:
 	float CatchGraceRemaining = 0.f;
 	float UnseenTime = 0.f;
 	float RedetectRemaining = 0.f;
-	bool HasLineOfSightTo(const APawn* Player) const;
+	/** bOutBlockedByDoor: 시야를 막은 게 닫힌 문(자매가 통과하는 문)이면 true */
+	bool HasLineOfSightTo(const APawn* Player, bool* bOutBlockedByDoor = nullptr) const;
 	float StuckTime = 0.f;
 	bool bDirectMove = false;
 

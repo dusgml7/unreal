@@ -234,8 +234,9 @@ void AChukSisterBase::Tick(float DeltaSeconds)
 	else if (LoseSightTime > 0.f)
 	{
 		// 계속 안 보이면 어그로 풀림
-		UnseenTime = HasLineOfSightTo(Player) ? 0.f : UnseenTime + DeltaSeconds;
-		if (UnseenTime >= LoseSightTime)
+		bool bBlockedByDoor = false;
+		UnseenTime = HasLineOfSightTo(Player, &bBlockedByDoor) ? 0.f : UnseenTime + DeltaSeconds;
+		if (UnseenTime >= (bBlockedByDoor ? FMath::Min(LoseSightTime, LoseSightTimeByDoor) : LoseSightTime))
 		{
 			UnseenTime = 0.f;
 			RedetectRemaining = RedetectCooldown;
@@ -399,10 +400,15 @@ bool AChukSisterBase::CanCatch(const APawn* Player) const
 	return HasLineOfSightTo(Player);
 }
 
-bool AChukSisterBase::HasLineOfSightTo(const APawn* Player) const
+bool AChukSisterBase::HasLineOfSightTo(const APawn* Player, bool* bOutBlockedByDoor) const
 {
-	// 벽·닫힌 문 등 "몸을 막는 것" 이 사이에 있으면 안 보임.
-	// (문 BP 마다 Visibility 채널 설정이 달라서, 채널 대신 물체 종류로 검사한 뒤 막는 물체만 센다)
+	// 벽·닫힌 문처럼 "몸을 막는 것"(Pawn 채널 Block + 물리 충돌 있음)이 사이에 있으면 안 보임.
+	// 문 BP 의 상호작용용 상자(Box)처럼 Visibility 만 막고 몸은 통과하는 것은 시야를 막지 않는다
+	// (예전엔 이 상자가 문이 열려 있어도 시야를 막아서, 문 상태와 상관없이 판정이 이상했음).
+	if (bOutBlockedByDoor)
+	{
+		*bOutBlockedByDoor = false;
+	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ChukSisterSight), false, this);
 	Params.AddIgnoredActor(Player);
 	FCollisionObjectQueryParams Objects;
@@ -418,11 +424,17 @@ bool AChukSisterBase::HasLineOfSightTo(const APawn* Player) const
 		{
 			continue;
 		}
-		// 상자 트리거·통과하게 바꾼 문틀 등은 무시
-		if (Comp->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block || Comp->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Block)
+		const bool bSolid = Comp->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block
+			&& CollisionEnabledHasPhysics(Comp->GetCollisionEnabled());
+		if (!bSolid)
 		{
-			return false;
+			continue; // 상자 트리거, 통과하게 바꾼 문틀 등
 		}
+		if (bOutBlockedByDoor)
+		{
+			*bOutBlockedByDoor = IsPassThroughActor(Hit.GetActor());
+		}
+		return false;
 	}
 	return true;
 }

@@ -14,6 +14,12 @@
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
 #include "TimerManager.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "EngineUtils.h"
+#include "Engine/PostProcessVolume.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 
 // ===================== 자막 위젯 =====================
 
@@ -137,6 +143,10 @@ void AChukCutscenePlayer::Tick(float DeltaSeconds)
 	{
 		Elapsed += DeltaSeconds;
 		UpdateSubtitle();
+		if (bHideHUD)
+		{
+			HideVisibleWidgets(); // 컷신 도중 새로 뜬 UI(아이템 획득 알림 등)도 숨김
+		}
 	}
 }
 
@@ -214,24 +224,40 @@ void AChukCutscenePlayer::SetPlayerLocked(bool bLocked)
 		DisableInput(PC);
 	}
 
-	// HUD 위젯(게이지·아이템칸) 숨기기
+	// 화면 UI 전부 숨기기 (자막 위젯 제외) → 끝나면 원래 상태로
 	if (bHideHUD)
 	{
-		if (const AChukPlayerController* ChukPC = Cast<AChukPlayerController>(PC))
+		if (bLocked)
 		{
-			if (UChukHUDWidget* HUD = ChukPC->GetHUDWidget())
+			HiddenWidgets.Reset();
+			HideVisibleWidgets();
+		}
+		else
+		{
+			for (const TPair<TWeakObjectPtr<UUserWidget>, ESlateVisibility>& Pair : HiddenWidgets)
 			{
-				if (bLocked)
+				if (UUserWidget* Widget = Pair.Key.Get())
 				{
-					SavedHUDVisibility = HUD->GetVisibility();
-					HUD->SetVisibility(ESlateVisibility::Collapsed);
-				}
-				else
-				{
-					HUD->SetVisibility(SavedHUDVisibility);
+					Widget->SetVisibility(Pair.Value);
 				}
 			}
+			HiddenWidgets.Reset();
 		}
+	}
+}
+
+void AChukCutscenePlayer::HideVisibleWidgets()
+{
+	TArray<UUserWidget*> Widgets;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, Widgets, UUserWidget::StaticClass(), true);
+	for (UUserWidget* Widget : Widgets)
+	{
+		if (!Widget || Widget == SubtitleWidget || !Widget->IsInViewport() || !Widget->IsVisible())
+		{
+			continue;
+		}
+		HiddenWidgets.Emplace(Widget, Widget->GetVisibility());
+		Widget->SetVisibility(ESlateVisibility::Collapsed);
 	}
 }
 
@@ -244,6 +270,10 @@ void AChukCutscenePlayer::HandleSequenceFinished()
 	if (bWasPlaying)
 	{
 		SetPlayerLocked(false);
+		if (bNightAfterCutscene)
+		{
+			SetNightLighting(true); // 아침 컷신이 끝나면 밤 시작
+		}
 	}
 	if (SequencePlayer)
 	{
@@ -282,4 +312,118 @@ void AChukCutscenePlayer::HandleSequenceFinished()
 
 	UE_LOG(LogTemp, Log, TEXT("[ChukCutscene] 컷신 끝"));
 	OnCutsceneFinished.Broadcast();
+}
+
+// ===================== 밤 조명 =====================
+
+void AChukCutscenePlayer::SetNightLighting(bool bNight)
+{
+	if (bNight == bNightApplied)
+	{
+		return;
+	}
+	bNightApplied = bNight;
+
+	if (!bNight)
+	{
+		// 저장해 둔 낮 값으로 되돌린다
+		for (const FSavedLight& Saved : SavedLights)
+		{
+			if (UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(Saved.Comp.Get()))
+			{
+				Sun->SetIntensity(Saved.Intensity);
+				Sun->SetLightColor(Saved.Color);
+			}
+			else if (USkyLightComponent* Sky = Cast<USkyLightComponent>(Saved.Comp.Get()))
+			{
+				Sky->SetIntensity(Saved.Intensity);
+				Sky->RecaptureSky();
+			}
+			else if (UExponentialHeightFogComponent* Fog = Cast<UExponentialHeightFogComponent>(Saved.Comp.Get()))
+			{
+				Fog->SetFogInscatteringColor(Saved.Color);
+			}
+		}
+		SavedLights.Reset();
+		if (NightExposureVolume)
+		{
+			NightExposureVolume->Destroy();
+			NightExposureVolume = nullptr;
+		}
+		return;
+	}
+
+	SavedLights.Reset();
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	auto MakeMovable = [](USceneComponent* Comp)
+	{
+		if (Comp->Mobility != EComponentMobility::Movable)
+		{
+			Comp->SetMobility(EComponentMobility::Movable); // 고정 조명은 게임 중에 못 바꾸므로
+		}
+	};
+
+	for (TObjectIterator<UDirectionalLightComponent> It; It; ++It)
+	{
+		UDirectionalLightComponent* Sun = *It;
+		if (Sun->GetWorld() != World || !Sun->IsRegistered())
+		{
+			continue;
+		}
+		FSavedLight& Saved = SavedLights.AddDefaulted_GetRef();
+		Saved.Comp = Sun;
+		Saved.Intensity = Sun->Intensity;
+		Saved.Color = Sun->GetLightColor();
+		MakeMovable(Sun);
+		Sun->SetIntensity(NightMoonIntensity);
+		Sun->SetLightColor(NightMoonColor);
+	}
+	for (TObjectIterator<USkyLightComponent> It; It; ++It)
+	{
+		USkyLightComponent* Sky = *It;
+		if (Sky->GetWorld() != World || !Sky->IsRegistered())
+		{
+			continue;
+		}
+		FSavedLight& Saved = SavedLights.AddDefaulted_GetRef();
+		Saved.Comp = Sky;
+		Saved.Intensity = Sky->Intensity;
+		MakeMovable(Sky);
+		Sky->SetIntensity(NightSkyLightIntensity);
+		Sky->RecaptureSky();
+	}
+	for (TObjectIterator<UExponentialHeightFogComponent> It; It; ++It)
+	{
+		UExponentialHeightFogComponent* Fog = *It;
+		if (Fog->GetWorld() != World || !Fog->IsRegistered())
+		{
+			continue;
+		}
+		FSavedLight& Saved = SavedLights.AddDefaulted_GetRef();
+		Saved.Comp = Fog;
+		Saved.Color = Fog->FogInscatteringLuminance;
+		Fog->SetFogInscatteringColor(NightFogColor);
+	}
+	// 노출 고정: 맵 전체에 적용되는 후처리 볼륨을 하나 만든다 (게임 중에만 존재)
+	if (bLockNightExposure && !NightExposureVolume)
+	{
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		NightExposureVolume = World->SpawnActor<APostProcessVolume>(Params);
+		if (NightExposureVolume)
+		{
+			NightExposureVolume->bUnbound = true;
+			NightExposureVolume->Priority = 100.f;
+			FPostProcessSettings& PP = NightExposureVolume->Settings;
+			PP.bOverride_AutoExposureMinBrightness = true;
+			PP.bOverride_AutoExposureMaxBrightness = true;
+			PP.AutoExposureMinBrightness = NightExposureEV100;
+			PP.AutoExposureMaxBrightness = NightExposureEV100;
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("[ChukCutscene] 밤 조명 켬 (조명·하늘·안개 %d 개)"), SavedLights.Num());
 }
