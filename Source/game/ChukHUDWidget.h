@@ -149,6 +149,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots", meta = (ClampMin = "0", ClampMax = "1"))
 	float UnfoundRelicOpacity = 0.25f;
 
+	/** 아이콘이 칸을 채우는 비율 (1 = 칸에 꽉 맞춤, 0.8 = 가장자리 10%씩 여백). 그림 비율은 그대로 유지 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots", meta = (ClampMin = "0.1", ClampMax = "1"))
+	float SlotIconFill = 0.8f;
+
 	/** ui_hidecount 를 놓지 않았으면 화면 오른쪽 위에 자동으로 만든다 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI")
 	bool bAutoCreateHideCount = true;
@@ -193,6 +197,8 @@ private:
 	{
 		TObjectPtr<UImage> Icon;
 		TObjectPtr<UTextBlock> Count;
+		/** 칸 크기 (디자이너에서 정한 Size). 0 이면 모름 → 아이콘 크기를 건드리지 않음 */
+		FVector2D CellSize = FVector2D::ZeroVector;
 	};
 	TArray<FSlotView> ItemSlotViews;
 	TArray<FSlotView> RelicSlotViews;
@@ -202,7 +208,7 @@ private:
 	TArray<TObjectPtr<UWidget>> CreatedSlotWidgets;
 
 	void BuildSlots(UPanelWidget* Panel, int32 Count, const FMargin& CellPadding, TArray<FSlotView>& OutViews);
-	static void SetSlotView(const FSlotView& View, UTexture2D* Icon, const FText& CountText, float Opacity);
+	void SetSlotView(const FSlotView& View, UTexture2D* Icon, const FText& CountText, float Opacity);
 
 	UFUNCTION()
 	void HandleItemChanged(FName ItemId);

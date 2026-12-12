@@ -237,6 +237,10 @@ void UChukHUDWidget::BuildSlots(UPanelWidget* Panel, int32 Count, const FMargin&
 			{
 				UWidgetTree::ForWidgetAndChildren(ChildPanel, Visit);
 			}
+			if (UCanvasPanelSlot* CellSlot = Cast<UCanvasPanelSlot>(Child->Slot))
+			{
+				View.CellSize = CellSlot->GetSize();
+			}
 			if (View.Icon || View.Count)
 			{
 				OutViews.Add(View);
@@ -298,6 +302,19 @@ void UChukHUDWidget::SetSlotView(const FSlotView& View, UTexture2D* Icon, const 
 		if (Icon)
 		{
 			View.Icon->SetBrushFromTexture(Icon);
+			// 칸 크기에 맞춰 그림 비율을 유지한 채 가운데에 놓는다 (세로로 긴 비녀·댕기도 찌그러지지 않게)
+			const FVector2D TexSize(Icon->GetSizeX(), Icon->GetSizeY());
+			if (View.CellSize.X > 0.f && View.CellSize.Y > 0.f && TexSize.X > 0.f && TexSize.Y > 0.f)
+			{
+				const float Scale = FMath::Min(View.CellSize.X / TexSize.X, View.CellSize.Y / TexSize.Y) * SlotIconFill;
+				View.Icon->SetDesiredSizeOverride(TexSize * Scale);
+				if (UOverlaySlot* IconSlot = Cast<UOverlaySlot>(View.Icon->Slot))
+				{
+					IconSlot->SetHorizontalAlignment(HAlign_Center);
+					IconSlot->SetVerticalAlignment(VAlign_Center);
+					IconSlot->SetPadding(FMargin(0.f));
+				}
+			}
 			View.Icon->SetRenderOpacity(Opacity);
 			View.Icon->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}

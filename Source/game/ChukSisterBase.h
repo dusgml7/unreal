@@ -42,8 +42,8 @@ enum class EChukSisterType : uint8
  *     (숨어 있는 동안에는 플레이어 근처를 돌아다닌다)
  *   - Catch Radius 안까지 오면 잡힘 → Chuk Game Director 가 게임 오버 처리
  *   - 길찾기는 레벨의 Nav Mesh Bounds Volume 을 사용 (없으면 플레이어 쪽으로 직진)
- *   - 문: 태그가 "ChukDoor" 인 액터는 자매가 통과한다 (문 BP 에 Actor Tags → ChukDoor 추가,
- *          문 메시의 Can Ever Affect Navigation 은 꺼 둘 것)
+ *   - 문: 태그가 "ChukDoor" 인 액터, 또는 BP 이름에 Pass Through Class Keywords(기본 "BP_Door")가
+ *          들어간 액터는 자매가 통과한다. 문 BP 를 고칠 필요 없음. 새로 불러온 문도 2초마다 다시 찾는다.
  *   - 애니메이션: Run Animation 하나를 계속 반복하고, 이동 속도에 맞춰 재생 속도만 바꾼다
  */
 UCLASS(Blueprintable)
@@ -147,6 +147,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI")
 	FName PassThroughTag = TEXT("ChukDoor");
 
+	/** BP 이름에 이 글자가 들어간 액터(문)도 통과한다. 예: BP_Door1, BP_DoorB */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI")
+	TArray<FString> PassThroughClassKeywords = { TEXT("BP_Door") };
+
+	/** 통과할 문을 다시 찾는 간격 (초). 맵 일부가 나중에 불러와져도 문을 놓치지 않게 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0.5"))
+	float PassThroughRefreshInterval = 2.f;
+
 	/** 계속 반복할 애니메이션 (지금은 달리기 하나) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI")
 	TObjectPtr<UAnimationAsset> RunAnimation = nullptr;
@@ -210,6 +218,11 @@ private:
 	void MoveTowards(APawn* Player, bool bPlayerHidden, float DeltaSeconds);
 
 	FTimerHandle NextSoundTimer;
+	FTimerHandle PassThroughTimer;
+
+	/** 통과할 문을 찾아 캡슐 충돌에서 뺀다 */
+	void RefreshPassThroughActors();
+	bool IsPassThroughActor(const AActor* Actor) const;
 	bool bSoundsRunning = false;
 
 	void PlayNextSound();

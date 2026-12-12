@@ -2,6 +2,9 @@
 
 #include "ChukInteractComponent.h"
 
+#include "ChukDoorLink.h"
+#include "EngineUtils.h"
+
 #include "ChukHideComponent.h"
 #include "ChukHideSpot.h"
 #include "ChukInteractable.h"
@@ -55,6 +58,12 @@ AActor* UChukInteractComponent::GetInteractTarget() const
 		return nullptr;
 	}
 
+	// 잠긴 문 (Chuk Zone Blocker 가 태그를 붙임) 은 상호작용하지 않는다
+	if (HitActor->ActorHasTag(TEXT("ChukLocked")))
+	{
+		return nullptr;
+	}
+
 	// 캐릭터 기준 거리 다시 확인
 	if (FVector::Dist(Owner->GetActorLocation(), Hit.ImpactPoint) > InteractDistance)
 	{
@@ -82,6 +91,18 @@ bool UChukInteractComponent::TryInteract()
 		return false;
 	}
 	IChukInteractable::Execute_Interact(Target, GetOwner());
+
+	// 양쪽 여닫이 문: 같은 Chuk Door Link 상자 안의 문도 같이 열고 닫는다
+	for (TActorIterator<AChukDoorLink> It(GetWorld()); It; ++It)
+	{
+		for (AActor* Linked : It->GetLinkedDoors(Target))
+		{
+			if (!Linked->ActorHasTag(TEXT("ChukLocked")))
+			{
+				IChukInteractable::Execute_Interact(Linked, GetOwner());
+			}
+		}
+	}
 	OnInteracted.Broadcast(Target);
 	return true;
 }

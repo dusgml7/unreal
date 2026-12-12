@@ -54,17 +54,10 @@ void AChukSisterBase::BeginPlay()
 		SisterAudio->AttenuationOverrides.FalloffDistance = SoundFalloffDistance;
 	}
 
-	// 문(태그 PassThroughTag)은 통과
-	if (!PassThroughTag.IsNone())
-	{
-		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
-		{
-			if (It->ActorHasTag(PassThroughTag))
-			{
-				GetCapsuleComponent()->IgnoreActorWhenMoving(*It, true);
-			}
-		}
-	}
+	// 문(태그 또는 BP 이름)은 통과
+	RefreshPassThroughActors();
+	GetWorldTimerManager().SetTimer(PassThroughTimer, this, &AChukSisterBase::RefreshPassThroughActors,
+		PassThroughRefreshInterval, true);
 
 	if (RunAnimation && GetMesh())
 	{
@@ -316,5 +309,42 @@ void AChukSisterBase::MoveTowards(APawn* Player, bool bPlayerHidden, float Delta
 	if (AI->MoveToActor(Player, CatchRadius * 0.5f, true, true, false) == EPathFollowingRequestResult::Failed)
 	{
 		bDirectMove = true;
+	}
+}
+
+bool AChukSisterBase::IsPassThroughActor(const AActor* Actor) const
+{
+	if (!Actor || Actor == this)
+	{
+		return false;
+	}
+	if (!PassThroughTag.IsNone() && Actor->ActorHasTag(PassThroughTag))
+	{
+		return true;
+	}
+	const FString ClassName = Actor->GetClass()->GetName();
+	for (const FString& Keyword : PassThroughClassKeywords)
+	{
+		if (!Keyword.IsEmpty() && ClassName.Contains(Keyword))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void AChukSisterBase::RefreshPassThroughActors()
+{
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	if (!Capsule || !GetWorld())
+	{
+		return;
+	}
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		if (IsPassThroughActor(*It))
+		{
+			Capsule->IgnoreActorWhenMoving(*It, true);
+		}
 	}
 }
