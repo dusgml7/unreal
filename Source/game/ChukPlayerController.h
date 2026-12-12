@@ -75,6 +75,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Chuk|Keys")
 	bool bToggleCrouch = false;
 
+	/** 켜면 웅크릴 때 카메라(시야)도 같이 내려간다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Crouch")
+	bool bLowerCameraWhenCrouched = true;
+
+	/** 웅크렸을 때 눈높이 = 선 눈높이 × 이 값 */
+	// TODO(기획 확인): 웅크렸을 때 시야 높이 (지금 선 키의 60%)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Crouch", meta = (ClampMin = "0.1", ClampMax = "1"))
+	float CrouchCameraHeightRatio = 0.6f;
+
+	/** 카메라가 내려가고 올라가는 빠르기 (클수록 빠름) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Crouch", meta = (ClampMin = "0.1"))
+	float CrouchCameraSpeed = 10.f;
+
 	/** 일기 내용 데이터 테이블 (Row Type = ChukDiaryData, 예: DT_ChukDiary) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Diary")
 	TObjectPtr<UDataTable> DiaryDataTable;
@@ -107,8 +120,13 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void SetupInputComponent() override;
+	virtual void PlayerTick(float DeltaTime) override;
 
 private:
+	/** 웅크리기 카메라: 발밑에서 카메라까지 높이(선 자세). 처음 서 있을 때 잰다 */
+	float StandingCameraHeight = -1.f;
+	void UpdateCrouchCamera(float DeltaTime);
+
 	UPROPERTY()
 	TObjectPtr<UChukHUDWidget> HUDWidget;
 
