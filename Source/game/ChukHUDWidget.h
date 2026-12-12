@@ -72,6 +72,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Chuk|UI", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> ui_hidecount;
 
+	/** 숨기 안내 글자 (선택). 은신처를 보면 "E: 숨기", 숨어 있으면 "숨는 중 — E: 나오기". 없으면 화면 아래 가운데에 자동으로 만든다 */
+	UPROPERTY(BlueprintReadOnly, Category = "Chuk|UI", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ui_hidestatus;
+
 	// ----- HUD 에 바로 놓은 게이지 막대 (WBP_PlayerHUD 처럼 ui_gauge 없이 Progress Bar 를 직접 놓은 경우) -----
 	// 이름만 맞으면 C++ 가 값을 넣어 준다. 이 막대들의 Percent 에 "Bind"(바인딩)가 걸려 있으면 그게 우선이라
 	// C++ 값이 덮어써지므로, Designer 에서 Percent 옆 Bind ▼ → Remove Binding 으로 바인딩을 지워야 한다.
@@ -161,6 +165,31 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI")
 	FText HideCountFormat = INVTEXT("숨기 {0}/{1}");
 
+	/** ui_hidestatus 를 놓지 않았으면 화면 아래 가운데에 자동으로 만든다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Hide")
+	bool bAutoCreateHideStatus = true;
+
+	/** 은신처를 바라볼 때 안내. {0} = 은신처 종류 (뒤주 등) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Hide")
+	FText HidePromptFormat = INVTEXT("E : 숨기 ({0})");
+
+	/** 줍는 아이템을 바라볼 때 안내. {0} = 아이템 이름 (DataTable 의 Display Name) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Hide")
+	FText PickupPromptFormat = INVTEXT("E : 줍기 ({0})");
+
+	/** 그 밖에 E 로 쓸 수 있는 것(문 등)을 바라볼 때 안내. 비우면 표시 안 함 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Hide")
+	FText InteractPromptText = INVTEXT("E");
+
+	/** 숨기 횟수를 다 썼을 때 은신처를 바라보면 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Hide")
+	FText NoHidesLeftText = INVTEXT("더 이상 숨을 수 없다");
+
+	/** 숨어 있는 동안. {0} = 은신처 종류 */
+	// TODO(기획 확인): 숨어 있는 동안 화면 표시 (지금은 글자만)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Hide")
+	FText HidingFormat = INVTEXT("숨는 중 ({0})   E : 나오기");
+
 	/** 태운 유품 아이콘 투명도 */
 	// TODO(기획 확인): 태운 유품을 칸에서 어떻게 표시할지
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI|Slots", meta = (ClampMin = "0", ClampMax = "1"))
@@ -186,6 +215,7 @@ protected:
 	/** 위젯이 화면에 만들어질 때, 주인 플레이어의 캐릭터와 자동 연결 (캐릭터 BP 에서 Create Widget 으로 만들어도 동작) */
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
 	TWeakObjectPtr<UChukHideComponent> BoundHide;
@@ -208,6 +238,7 @@ private:
 	TArray<TObjectPtr<UWidget>> CreatedSlotWidgets;
 
 	void BuildSlots(UPanelWidget* Panel, int32 Count, const FMargin& CellPadding, TArray<FSlotView>& OutViews);
+	void UpdateHideStatus();
 	void SetSlotView(const FSlotView& View, UTexture2D* Icon, const FText& CountText, float Opacity);
 
 	UFUNCTION()

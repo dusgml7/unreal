@@ -59,9 +59,9 @@ public:
 	EChukSisterType SisterType = EChukSisterType::Janghwa;
 
 	/** 청취 반경(cm). 플레이어가 이 거리 안에 있으면 소리를 듣는 것으로 보고 정신력이 내려감 */
-	// TODO(기획 확인): 청취 반경 (장화·홍련이 같은지)
+	// TODO(기획 확인): 청취 반경 (기획 요청으로 15m → 9m 로 줄임, 장화·홍련이 같은지)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister", meta = (ClampMin = "0"))
-	float HearingRadius = 1500.f;
+	float HearingRadius = 900.f;
 
 	/** 꺼 두면 플레이어 게이지에 영향을 주지 않음 (등장 전·연출 중 등). 액터가 숨김(Hidden) 상태여도 영향 없음 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister")
@@ -111,9 +111,9 @@ public:
 	bool bAIActive = true;
 
 	/** 평소(플레이어를 못 찾았을 때) 다가오는 속도 (cm/s). 플레이어 걷기 = 200 */
-	// TODO(기획 확인): 평소 이동 속도 (임시 150 = 플레이어 걷기의 0.75배)
+	// TODO(기획 확인): 평소 이동 속도 (기획 요청으로 150 → 100 = 플레이어 걷기의 0.5배)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
-	float ApproachSpeed = 150.f;
+	float ApproachSpeed = 100.f;
 
 	/** 추격 속도 (cm/s). 플레이어 달리기 = 500 */
 	// TODO(기획 확인): 추격 속도 (임시 400 = 걷기의 2배, 달리기보다 느림)
@@ -121,9 +121,9 @@ public:
 	float ChaseSpeed = 400.f;
 
 	/** 발견 범위 (cm). 자매 주위 원형. 이 안에 숨지 않은 플레이어가 들어오면 추격 시작 */
-	// TODO(기획 확인): 발견 범위 (임시 10m)
+	// TODO(기획 확인): 발견 범위 (기획 요청으로 10m → 6m 로 줄임)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
-	float DetectRadius = 1000.f;
+	float DetectRadius = 600.f;
 
 	/** 추격 중 플레이어가 이 거리(cm)보다 멀어지면 추격 중단 */
 	// TODO(기획 확인): 추격 중단 거리 (임시 20m)
@@ -134,6 +134,29 @@ public:
 	// TODO(기획 확인): 잡는 거리 (임시 1.2m)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
 	float CatchRadius = 120.f;
+
+	/** 잡기 판정 높이 차이(cm). 위·아래층에 있으면 잡지 않는다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float CatchMaxHeightDiff = 150.f;
+
+	/** 켜면 자매와 플레이어 사이에 벽·닫힌 문이 있을 때 잡지 않는다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI")
+	bool bCatchNeedsLineOfSight = true;
+
+	// ===================== 모습 =====================
+
+	/** 켜면 게임 시작 때 메시 회전을 아래 값으로 바꾼다 (BP 의 Mesh 회전이 틀어져 누워 보일 때) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|Look")
+	bool bOverrideMeshRotation = true;
+
+	/** 메시 회전. 서 있고 앞(이동 방향)을 보게 하는 값 = Pitch 0, Yaw 90 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|Look", meta = (EditCondition = "bOverrideMeshRotation"))
+	FRotator MeshRotation = FRotator(0.f, 90.f, 0.f);
+
+	/** 플레이어 키의 몇 배로 보일지. 0 이면 크기를 건드리지 않음 */
+	// TODO(기획 확인): 자매 크기 (기획 요청 1.3배)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|Look", meta = (ClampMin = "0"))
+	float SizeVsPlayer = 1.3f;
 
 	/** 플레이어가 숨어 있을 때 그 주변을 돌아다니는 반경 (cm) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
@@ -164,9 +187,9 @@ public:
 	float RunAnimReferenceSpeed = 400.f;
 
 	/** Sound Attenuation 을 비워 두면 이 거리(cm)까지 소리가 들린다 (가까울수록 크게) */
-	// TODO(기획 확인): 자매 소리가 들리는 거리 (임시 30m)
+	// TODO(기획 확인): 자매 소리가 들리는 거리 (기획 요청으로 30m → 15m 로 줄임)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|Sound", meta = (ClampMin = "0"))
-	float SoundFalloffDistance = 3000.f;
+	float SoundFalloffDistance = 1500.f;
 
 	/** AI 켜기/끄기 */
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Sister|AI")
@@ -215,6 +238,8 @@ private:
 	bool bDirectMove = false;
 
 	void SetChasing(bool bNewChasing);
+	bool CanCatch(const APawn* Player) const;
+	void ApplyLook();
 	void MoveTowards(APawn* Player, bool bPlayerHidden, float DeltaSeconds);
 
 	FTimerHandle NextSoundTimer;

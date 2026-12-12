@@ -5,6 +5,9 @@
 #include "ChukGaugeComponent.h"
 #include "ChukGaugeWidget.h"
 #include "ChukHideComponent.h"
+#include "ChukHideSpot.h"
+#include "ChukItemPickup.h"
+#include "ChukInteractComponent.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -43,6 +46,28 @@ void UChukHUDWidget::NativeConstruct()
 				CanvasSlot->SetAnchors(FAnchors(1.f, 0.f));
 				CanvasSlot->SetAlignment(FVector2D(1.f, 0.f));
 				CanvasSlot->SetPosition(FVector2D(-40.f, 30.f));
+				CanvasSlot->SetAutoSize(true);
+			}
+		}
+	}
+
+	// 숨기 안내 글자(ui_hidestatus)를 디자인하지 않았으면 화면 아래 가운데(아이템 칸 위)에 자동으로 만든다
+	if (!ui_hidestatus && bAutoCreateHideStatus)
+	{
+		if (UCanvasPanel* Canvas = Cast<UCanvasPanel>(GetRootWidget()))
+		{
+			ui_hidestatus = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ui_hidestatus"));
+			FSlateFontInfo Font = ui_hidestatus->GetFont();
+			Font.Size = 24;
+			ui_hidestatus->SetFont(Font);
+			ui_hidestatus->SetJustification(ETextJustify::Center);
+			ui_hidestatus->SetShadowOffset(FVector2D(1.f, 1.f));
+			ui_hidestatus->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.8f));
+			if (UCanvasPanelSlot* CanvasSlot = Canvas->AddChildToCanvas(ui_hidestatus))
+			{
+				CanvasSlot->SetAnchors(FAnchors(0.5f, 1.f));
+				CanvasSlot->SetAlignment(FVector2D(0.5f, 1.f));
+				CanvasSlot->SetPosition(FVector2D(0.f, -170.f));
 				CanvasSlot->SetAutoSize(true);
 			}
 		}
@@ -338,6 +363,15 @@ void UChukHUDWidget::RefreshItemSlots()
 	int32 ViewIndex = 0;
 	if (Inventory)
 	{
+		// 일기(두루마리)는 여러 권이어도 한 칸에 모으고 몇 권 가졌는지 숫자로 보여 준다
+		int32 DiaryCount = 0;
+		for (const FChukInventorySlot& Owned : Inventory->GetSlots())
+		{
+			FChukItemData Data;
+			DiaryCount += (Inventory->GetItemData(Owned.ItemId, Data) && Data.Effect == EChukItemEffect::Diary) ? 1 : 0;
+		}
+		bool bDiaryShown = false;
+
 		for (const FChukInventorySlot& Owned : Inventory->GetSlots())
 		{
 			if (ViewIndex >= ItemSlotViews.Num())
@@ -347,6 +381,15 @@ void UChukHUDWidget::RefreshItemSlots()
 			FChukItemData Data;
 			if (!Inventory->GetItemData(Owned.ItemId, Data) || Data.bApplyOnPickup)
 			{
+				continue;
+			}
+			if (Data.Effect == EChukItemEffect::Diary)
+			{
+				if (!bDiaryShown)
+				{
+					bDiaryShown = true;
+					SetSlotView(ItemSlotViews[ViewIndex++], Data.Icon, FText::AsNumber(DiaryCount), NotHeldItemOpacity);
+				}
 				continue;
 			}
 
@@ -398,4 +441,50 @@ void UChukHUDWidget::HandleItemUsesChanged(FName ItemId, int32 Remaining)
 void UChukHUDWidget::HandleRelicStateChanged(EChukRelicType Relic, EChukRelicState NewState)
 {
 	RefreshRelicSlots();
+}
+
+void UChukHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	UpdateHideStatus();
+}
+
+void UChukHUDWidget::UpdateHideStatus()
+{
+	if (!ui_hidestatus)
+	{
+		return;
+	}
+	FText Text = FText::GetEmpty();
+	const APawn* Pawn = GetOwningPlayerPawn();
+	const UChukHideComponent* Hide = Pawn ? Pawn->FindComponentByClass<UChukHideComponent>() : nullptr;
+	if (Hide && Hide->IsHiding())
+	{
+		const AChukHideSpot* Spot = Hide->GetCurrentHideSpot();
+		Text = FText::Format(HidingFormat, Spot ? UEnum::GetDisplayValueAsText(Spot->HideSpotType) : FText::GetEmpty());
+	}
+	else if (const UChukInteractComponent* Interact = Pawn ? Pawn->FindComponentByClass<UChukInteractComponent>() : nullptr)
+	{
+		AActor* Target = Interact->GetInteractTarget();
+		if (const AChukHideSpot* Spot = Cast<AChukHideSpot>(Target))
+		{
+			Text = (Hide && Hide->GetRemainingHides() <= 0 && Hide->bBlockWhenNoHidesLeft)
+				? NoHidesLeftText
+				: FText::Format(HidePromptFormat, UEnum::GetDisplayValueAsText(Spot->HideSpotType));
+		}
+		else if (const AChukItemPickup* Pickup = Cast<AChukItemPickup>(Target))
+		{
+			FChukItemData Data;
+			const UChukInventoryComponent* Inventory = BoundInventory.Get();
+			const FText Name = (Inventory && Inventory->GetItemData(Pickup->ItemId, Data) && !Data.DisplayName.IsEmpty())
+				? Data.DisplayName : FText::FromName(Pickup->ItemId);
+			Text = FText::Format(PickupPromptFormat, Name);
+		}
+		else if (Target)
+		{
+			Text = InteractPromptText;
+		}
+	}
+	ui_hidestatus->SetText(Text);
+	ui_hidestatus->SetVisibility(Text.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 }

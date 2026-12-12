@@ -7,6 +7,7 @@
 #include "ChukHideComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkinnedAsset.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -37,6 +38,8 @@ AChukSisterBase::AChukSisterBase()
 void AChukSisterBase::BeginPlay()
 {
 	Super::BeginPlay();
+
+	ApplyLook();
 
 	SisterAudio->OnAudioFinished.AddDynamic(this, &AChukSisterBase::HandleSoundFinished);
 	if (SoundAttenuation)
@@ -226,8 +229,8 @@ void AChukSisterBase::Tick(float DeltaSeconds)
 		SetChasing(false);
 	}
 
-	// 잡기
-	if (!bPlayerHidden && Dist <= CatchRadius)
+	// 잡기 (가까움 + 같은 층 + 사이에 벽 없음)
+	if (!bPlayerHidden && CanCatch(Player))
 	{
 		SetAIActive(false);
 		OnCaughtPlayer(Player);
@@ -345,6 +348,54 @@ void AChukSisterBase::RefreshPassThroughActors()
 		if (IsPassThroughActor(*It))
 		{
 			Capsule->IgnoreActorWhenMoving(*It, true);
+		}
+	}
+}
+
+bool AChukSisterBase::CanCatch(const APawn* Player) const
+{
+	const FVector Me = GetActorLocation();
+	const FVector Target = Player->GetActorLocation();
+	if (FVector::Dist2D(Me, Target) > CatchRadius || FMath::Abs(Me.Z - Target.Z) > CatchMaxHeightDiff)
+	{
+		return false;
+	}
+	if (!bCatchNeedsLineOfSight)
+	{
+		return true;
+	}
+	// 가슴 높이끼리 선을 그어 벽·닫힌 문이 막고 있으면 못 잡음
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ChukSisterCatch), false, this);
+	Params.AddIgnoredActor(Player);
+	FHitResult Hit;
+	const bool bBlocked = GetWorld()->LineTraceSingleByChannel(Hit, Me + FVector(0, 0, 40), Target + FVector(0, 0, 40), ECC_Visibility, Params);
+	return !bBlocked;
+}
+
+void AChukSisterBase::ApplyLook()
+{
+	USkeletalMeshComponent* SkMesh = GetMesh();
+	if (!SkMesh)
+	{
+		return;
+	}
+	if (bOverrideMeshRotation)
+	{
+		SkMesh->SetRelativeRotation(MeshRotation);
+	}
+	if (SizeVsPlayer > 0.f)
+	{
+		const ACharacter* Player = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+		const USkinnedAsset* Asset = SkMesh->GetSkinnedAsset();
+		if (Player && Player->GetCapsuleComponent() && Asset)
+		{
+			// 플레이어 키 = 캡슐 높이, 자매 키 = 메시 원래 높이
+			const float PlayerHeight = Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 2.f;
+			const float SisterHeight = Asset->GetBounds().BoxExtent.Z * 2.f * SkMesh->GetRelativeScale3D().Z;
+			if (PlayerHeight > 1.f && SisterHeight > 1.f)
+			{
+				SetActorScale3D(FVector(SizeVsPlayer * PlayerHeight / SisterHeight));
+			}
 		}
 	}
 }

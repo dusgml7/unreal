@@ -139,6 +139,7 @@ void AChukGameDirector::PlayBgm(USoundBase* Sound)
 		return;
 	}
 	BgmAudio->SetSound(Sound);
+	BgmAudio->SetVolumeMultiplier(BgmVolume);
 	BgmAudio->Play();
 }
 

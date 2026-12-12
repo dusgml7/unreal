@@ -66,6 +66,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Inventory")
 	TObjectPtr<UDataTable> ItemDataTable = nullptr;
 
+	/**
+	 * 아이템 표에 없는 ID 가 이 글자로 시작하면 (예: 두루마리 Diary01~Diary04) Diary Item Row 의 설정(아이콘·효과)을 빌려 쓴다.
+	 * 칸에는 원래 ID(Diary04)가 그대로 들어가므로 일기 내용 표(DT_ChukDiary)와 맞는다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Inventory")
+	FString DiaryIdPrefix = TEXT("Diary");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Inventory")
+	FName DiaryItemRow = TEXT("item_diary");
+
 	/** 게임 시작 시 가지고 있는 아이템 ID 목록. 이 순서가 아이템 창 칸 순서(= 숫자 키 순서)가 된다 */
 	// 기획 확정: 등불 → 부채 → 방울 → 부적 → (주운 순서)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Inventory")

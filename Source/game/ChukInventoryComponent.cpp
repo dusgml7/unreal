@@ -283,7 +283,16 @@ const FChukItemData* UChukInventoryComponent::FindItemData(FName ItemId) const
 	{
 		return nullptr;
 	}
-	return ItemDataTable->FindRow<FChukItemData>(ItemId, TEXT("ChukInventory"), false);
+	if (const FChukItemData* Row = ItemDataTable->FindRow<FChukItemData>(ItemId, TEXT("ChukInventory"), false))
+	{
+		return Row;
+	}
+	// 두루마리(Diary01~04)는 아이템 표의 일기 줄을 빌려 쓴다
+	if (!DiaryIdPrefix.IsEmpty() && ItemId.ToString().StartsWith(DiaryIdPrefix) && !DiaryItemRow.IsNone())
+	{
+		return ItemDataTable->FindRow<FChukItemData>(DiaryItemRow, TEXT("ChukInventory"), false);
+	}
+	return nullptr;
 }
 
 FChukInventorySlot* UChukInventoryComponent::FindSlot(FName ItemId)
