@@ -7,6 +7,8 @@
 #include "ChukGaugeComponent.h"
 #include "ChukHUDWidget.h"
 #include "ChukInventoryComponent.h"
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/InputComponent.h"
 #include "Engine/DataTable.h"
 #include "GameFramework/Character.h"
@@ -261,4 +263,40 @@ UChukInventoryComponent* AChukPlayerController::GetPawnInventory() const
 UChukGaugeComponent* AChukPlayerController::GetPawnGauge() const
 {
 	return GetPawn() ? GetPawn()->FindComponentByClass<UChukGaugeComponent>() : nullptr;
+}
+
+void AChukPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+	UpdateCrouchCamera(DeltaTime);
+}
+
+void AChukPlayerController::UpdateCrouchCamera(float DeltaTime)
+{
+	ACharacter* PawnCharacter = Cast<ACharacter>(GetPawn());
+	UCameraComponent* Camera = PawnCharacter ? PawnCharacter->FindComponentByClass<UCameraComponent>() : nullptr;
+	if (!bLowerCameraWhenCrouched || !Camera || !PawnCharacter->GetCapsuleComponent())
+	{
+		return;
+	}
+
+	// 발밑 높이 기준으로 카메라 높이를 잰다 (카메라가 캡슐·메시·머리 어디에 붙어 있어도 동작)
+	const float FeetZ = PawnCharacter->GetActorLocation().Z - PawnCharacter->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const float CurrentHeight = Camera->GetComponentLocation().Z - FeetZ;
+	if (StandingCameraHeight < 0.f)
+	{
+		if (PawnCharacter->bIsCrouched)
+		{
+			return;
+		}
+		StandingCameraHeight = CurrentHeight;
+	}
+
+	const float Target = PawnCharacter->bIsCrouched ? StandingCameraHeight * CrouchCameraHeightRatio : StandingCameraHeight;
+	const float NewHeight = FMath::FInterpTo(CurrentHeight, Target, DeltaTime, CrouchCameraSpeed);
+	const float Delta = NewHeight - CurrentHeight;
+	if (!FMath::IsNearlyZero(Delta, 0.01f))
+	{
+		Camera->AddWorldOffset(FVector(0.f, 0.f, Delta));
+	}
 }

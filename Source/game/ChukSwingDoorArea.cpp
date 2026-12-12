@@ -211,6 +211,10 @@ void AChukSwingDoorArea::BeginPlay()
 		Panel->CloseSound = CloseSound;
 		P.Actor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
 		P.Actor->AttachToActor(Panel, FAttachmentTransformRules::KeepWorldTransform);
+		// 자매는 문을 통과 (Chuk Sister 의 Pass Through Tag), 문은 자매 길찾기를 막지 않음
+		Panel->Tags.AddUnique(TEXT("ChukDoor"));
+		P.Actor->Tags.AddUnique(TEXT("ChukDoor"));
+		P.Actor->GetStaticMeshComponent()->SetCanEverAffectNavigation(false);
 		Spawned[i] = Panel;
 	}
 	for (int32 i = 0; i < Panels.Num(); ++i)
@@ -284,6 +288,7 @@ void AChukSwingDoorArea::ClearWallsAtDoors(const TArray<FBox>& DoorBoxes)
 			Mesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 			Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 			Mesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+			Mesh->SetCanEverAffectNavigation(false);
 			++Count;
 		}
 	}

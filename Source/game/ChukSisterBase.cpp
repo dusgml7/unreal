@@ -219,14 +219,28 @@ void AChukSisterBase::Tick(float DeltaSeconds)
 	}
 	else if (!bChasing)
 	{
-		if (!bPlayerHidden && Dist <= DetectRadius)
+		RedetectRemaining = FMath::Max(0.f, RedetectRemaining - DeltaSeconds);
+		if (!bPlayerHidden && Dist <= DetectRadius && RedetectRemaining <= 0.f
+			&& (!bDetectNeedsLineOfSight || HasLineOfSightTo(Player)))
 		{
+			UnseenTime = 0.f;
 			SetChasing(true);
 		}
 	}
 	else if (bPlayerHidden || Dist > LoseRadius)
 	{
 		SetChasing(false);
+	}
+	else if (LoseSightTime > 0.f)
+	{
+		// 계속 안 보이면 어그로 풀림
+		UnseenTime = HasLineOfSightTo(Player) ? 0.f : UnseenTime + DeltaSeconds;
+		if (UnseenTime >= LoseSightTime)
+		{
+			UnseenTime = 0.f;
+			RedetectRemaining = RedetectCooldown;
+			SetChasing(false);
+		}
 	}
 
 	// 은신처에서 막 나왔으면 잠깐 잡지 않음
@@ -382,11 +396,35 @@ bool AChukSisterBase::CanCatch(const APawn* Player) const
 		return true;
 	}
 	// 가슴 높이끼리 선을 그어 벽·닫힌 문이 막고 있으면 못 잡음
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(ChukSisterCatch), false, this);
+	return HasLineOfSightTo(Player);
+}
+
+bool AChukSisterBase::HasLineOfSightTo(const APawn* Player) const
+{
+	// 벽·닫힌 문 등 "몸을 막는 것" 이 사이에 있으면 안 보임.
+	// (문 BP 마다 Visibility 채널 설정이 달라서, 채널 대신 물체 종류로 검사한 뒤 막는 물체만 센다)
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ChukSisterSight), false, this);
 	Params.AddIgnoredActor(Player);
-	FHitResult Hit;
-	const bool bBlocked = GetWorld()->LineTraceSingleByChannel(Hit, Me + FVector(0, 0, 40), Target + FVector(0, 0, 40), ECC_Visibility, Params);
-	return !bBlocked;
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+
+	TArray<FHitResult> Hits;
+	GetWorld()->LineTraceMultiByObjectType(Hits, GetActorLocation() + FVector(0, 0, 40), Player->GetActorLocation() + FVector(0, 0, 40), Objects, Params);
+	for (const FHitResult& Hit : Hits)
+	{
+		const UPrimitiveComponent* Comp = Hit.GetComponent();
+		if (!Comp)
+		{
+			continue;
+		}
+		// 상자 트리거·통과하게 바꾼 문틀 등은 무시
+		if (Comp->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block || Comp->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Block)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 void AChukSisterBase::ApplyLook()

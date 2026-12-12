@@ -1,6 +1,7 @@
 // 축영(逐影) - 게임 진행 담당
 
 #include "ChukGameDirector.h"
+#include "ChukCutscenePlayer.h"
 
 #include "ChukGameOverWidget.h"
 #include "ChukGaugeComponent.h"
@@ -461,6 +462,22 @@ void AChukGameDirector::FinishGame()
 	}
 
 	OnGameCleared();
+
+	// 엔딩 컷신(왕의 포상)이 있으면 먼저 보여주고, 끝나면 엔딩 화면
+	for (TActorIterator<AChukCutscenePlayer> It(GetWorld()); It; ++It)
+	{
+		if (It->bPlayOnGameCleared && It->Sequence)
+		{
+			It->OnCutsceneFinished.AddDynamic(this, &AChukGameDirector::HandleEndingCutsceneFinished);
+			It->PlayCutscene();
+			return;
+		}
+	}
+	ShowEndScreen(EndingTitle, EndingMessage, EndingButtonText);
+}
+
+void AChukGameDirector::HandleEndingCutsceneFinished()
+{
 	ShowEndScreen(EndingTitle, EndingMessage, EndingButtonText);
 }
 
