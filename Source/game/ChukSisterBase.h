@@ -1,4 +1,4 @@
-// 축영(逐影) - 장화 / 홍련 몬스터 부모 클래스
+﻿// 축영(逐影) - 장화 / 홍련 몬스터 부모 클래스
 
 #pragma once
 
@@ -198,6 +198,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0.05"))
 	float RepathInterval = 0.5f;
 
+	/**
+	 * 쫓는 중에 이 시간(초) 동안 거의 못 나아가면 (턱·문틀 등에 걸림) 길을 따라 앞쪽으로 순간이동.
+	 * 귀신이 "스르륵" 나타나는 느낌. 0 이면 끔
+	 */
+	// 기획 확정(2026-12-13, 사용자 위임): 3초 못 나아가면 4m 앞으로
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float StuckBlinkSeconds = 3.f;
+
+	/** 걸렸을 때 길을 따라 이만큼(cm) 앞으로 순간이동 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float StuckBlinkDistance = 400.f;
+
+	/** 걸려서 순간이동했을 때 (연출·소리 연결용) */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Chuk|Sister")
+	void OnStuckBlink(FVector From, FVector To);
+
 	/** 이 태그가 붙은 액터(문)는 통과한다 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI")
 	FName PassThroughTag = TEXT("ChukDoor");
@@ -272,6 +288,13 @@ private:
 	float RedetectRemaining = 0.f;
 	/** bOutBlockedByDoor: 시야를 막은 게 닫힌 문(자매가 통과하는 문)이면 true */
 	bool HasLineOfSightTo(const APawn* Player, bool* bOutBlockedByDoor = nullptr) const;
+	/** 길을 못 찾아 직진할 때, 이만큼(cm) 앞에 걸을 수 있는 땅이 있는지 확인 */
+	float DirectMoveProbeDistance = 100.f;
+
+	FVector ProgressAnchor = FVector::ZeroVector;
+	float NoProgressTime = 0.f;
+	bool TryStuckBlink(APawn* Player);
+
 	float StuckTime = 0.f;
 	bool bDirectMove = false;
 

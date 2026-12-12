@@ -1,4 +1,4 @@
-// 축영(逐影) - 게임 진행 담당 (밤 시작, 자매 등장, 제한 시간, 게임 오버, 최종 추격전, 엔딩, 안개)
+﻿// 축영(逐影) - 게임 진행 담당 (밤 시작, 자매 등장, 제한 시간, 게임 오버, 최종 추격전, 엔딩, 안개)
 
 #pragma once
 
@@ -179,8 +179,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	FText RestartButtonText = INVTEXT("다시 시작");
 
+	/** 유품을 태우면 자매 둘을 사라지게 함 (엔딩 연출) */
+	// 기획 확정(2026-12-13, 사용자 위임): 엔딩 = 자매 사라짐 → 화면이 서서히 검게 → 엔딩 화면
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
+	bool bHideSistersOnClear = true;
+
+	/** 엔딩 화면이 뜨기 전 화면이 검게 변하는 시간(초). 0 이면 바로 엔딩 화면 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI", meta = (ClampMin = "0"))
+	float EndingFadeSeconds = 2.f;
+
 	/** 엔딩 화면 제목 */
-	// TODO(기획 확인): 엔딩 연출 (지금은 글자만)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	FText EndingTitle = INVTEXT("탈출 성공");
 
@@ -275,6 +283,8 @@ private:
 	void BindPlayer();
 	void DoAttack();
 	void ShowEndScreen(const FText& Title, const FText& Message, const FText& ButtonText);
+	void ShowEndingScreen();
+	FTimerHandle EndingFadeTimer;
 	void PlayBgm(USoundBase* Sound);
 
 	UFUNCTION()

@@ -1,13 +1,18 @@
-// 축영(逐影) - 게임 중에만 레벨을 손보는 액터
+﻿// 축영(逐影) - 게임 중에만 레벨을 손보는 액터
 
 #include "ChukLevelTweaks.h"
 
 #include "ChukHideSpot.h"
 #include "ChukPlayArea.h"
+#include "RelicActor.h"
+#include "RelicManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Character.h"
+#include "Engine/StaticMeshActor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/OverlapResult.h"
 #include "TimerManager.h"
@@ -51,6 +56,11 @@ void AChukLevelTweaks::BeginPlay()
 
 	// 팀원 BP 의 빈 Reader 변수 채우기: 바로 한 번 + 캐릭터가 바뀔 때(부활 등)를 위해 1초마다
 	FillEmptyReaders();
+	ClearPassages();
+	if (bFallRescue)
+	{
+		GetWorldTimerManager().SetTimer(FallRescueTimer, this, &AChukLevelTweaks::CheckFallRescue, 0.25f, true);
+	}
 	GetWorldTimerManager().SetTimer(ReaderFixTimer, this, &AChukLevelTweaks::FillEmptyReaders, 1.f, true);
 
 	int32 LampCount = 0;
@@ -249,8 +259,96 @@ void AChukLevelTweaks::ClearDoorwayBlockers()
 	UE_LOG(LogTemp, Log, TEXT("[ChukLevelTweaks] 문 BP %d 개 검사, 문 자리를 막던 조각 %d 개 통과시킴"), Doors, Cleared);
 }
 
+void AChukLevelTweaks::CheckFallRescue()
+{
+	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+	{
+		ACharacter* Character = *It;
+		const UCharacterMovementComponent* Move = Character->GetCharacterMovement();
+		if (!Move)
+		{
+			continue;
+		}
+		const FVector Location = Character->GetActorLocation();
+		if (Location.Z < FallRescueZ)
+		{
+			if (const FVector* Safe = SafeLocations.Find(Character))
+			{
+				Character->GetCharacterMovement()->StopMovementImmediately();
+				Character->SetActorLocation(*Safe, false, nullptr, ETeleportType::TeleportPhysics);
+				UE_LOG(LogTemp, Warning, TEXT("[ChukLevelTweaks] %s 이(가) 맵 아래로 떨어져 (%.0f, %.0f) 로 되돌림"),
+					*Character->GetActorNameOrLabel(), Safe->X, Safe->Y);
+			}
+			continue;
+		}
+		if (Move->IsMovingOnGround())
+		{
+			SafeLocations.Add(Character, Location + FVector(0.f, 0.f, 20.f));
+		}
+	}
+}
+
+void AChukLevelTweaks::ClearPassages()
+{
+	if (bPassagesCleared || PassageBoxes.Num() == 0)
+	{
+		return;
+	}
+	int32 Cleared = 0;
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+	{
+		UStaticMeshComponent* Comp = It->GetStaticMeshComponent();
+		if (!Comp)
+		{
+			continue;
+		}
+		const FString Names = It->GetName() + TEXT(" ") + GetNameSafe(Comp->GetStaticMesh());
+		if (!NameMatches(Names, PassageClearKeywords))
+		{
+			continue;
+		}
+		const FBox Bounds = Comp->Bounds.GetBox();
+		const bool bInBox = PassageBoxes.ContainsByPredicate([&Bounds](const FBox& Box) { return Box.IsValid && Box.Intersect(Bounds); });
+		if (!bInBox)
+		{
+			continue;
+		}
+		Comp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		Comp->SetCanEverAffectNavigation(false);
+		++Cleared;
+	}
+	if (Cleared > 0)
+	{
+		bPassagesCleared = true; // 레벨 인스턴스가 늦게 뜰 수 있어 찾을 때까지 1초마다 다시 시도
+		UE_LOG(LogTemp, Log, TEXT("[ChukLevelTweaks] 통로를 막던 난간 충돌 %d 개 끔"), Cleared);
+	}
+}
+
+void AChukLevelTweaks::FixRelicManagers()
+{
+	if (bRelicsFixed || FallbackFirstRelicClasses.Num() == 0)
+	{
+		return;
+	}
+	for (TActorIterator<ARelicManager> It(GetWorld()); It; ++It)
+	{
+		bRelicsFixed = true;
+		const bool bEmpty = !It->FirstRelicClasses.ContainsByPredicate([](const TSubclassOf<ARelicActor>& C) { return C.Get() != nullptr; });
+		if (bEmpty)
+		{
+			It->FirstRelicClasses = FallbackFirstRelicClasses;
+			It->AssignRelics();
+			UE_LOG(LogTemp, Log, TEXT("[ChukLevelTweaks] 유물 관리자 처음 유물 목록이 비어 있어 %d 종류로 채우고 다시 숨김"), FallbackFirstRelicClasses.Num());
+		}
+	}
+}
+
 void AChukLevelTweaks::FillEmptyReaders()
 {
+	// 1초마다 불리므로 늦게 로드되는 레벨 인스턴스 속 유물 관리자도 여기서 고친다
+	FixRelicManagers();
+	ClearPassages();
+
 	if (ReaderFixClassKeywords.Num() == 0 || ReaderFixPropertyNames.Num() == 0)
 	{
 		return;

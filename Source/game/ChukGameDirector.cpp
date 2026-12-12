@@ -1,4 +1,4 @@
-// 축영(逐影) - 게임 진행 담당
+﻿// 축영(逐影) - 게임 진행 담당
 
 #include "ChukGameDirector.h"
 #include "ChukCutscenePlayer.h"
@@ -14,6 +14,7 @@
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/Engine.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/World.h"
@@ -454,6 +455,11 @@ void AChukGameDirector::FinishGame()
 		{
 			Sister->SetAIActive(false);
 			Sister->StopSisterSounds();
+			if (bHideSistersOnClear)
+			{
+				Sister->SetActorHiddenInGame(true);
+				Sister->SetActorEnableCollision(false);
+			}
 		}
 	}
 	if (UChukSaveSubsystem* Save = GetWorld()->GetSubsystem<UChukSaveSubsystem>())
@@ -473,6 +479,25 @@ void AChukGameDirector::FinishGame()
 			return;
 		}
 	}
+
+	// 화면을 서서히 검게 만든 뒤 엔딩 화면
+	if (EndingFadeSeconds > 0.f)
+	{
+		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+		{
+			if (PC->PlayerCameraManager)
+			{
+				PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, EndingFadeSeconds, FLinearColor::Black, false, true);
+			}
+		}
+		GetWorldTimerManager().SetTimer(EndingFadeTimer, this, &AChukGameDirector::ShowEndingScreen, EndingFadeSeconds, false);
+		return;
+	}
+	ShowEndingScreen();
+}
+
+void AChukGameDirector::ShowEndingScreen()
+{
 	ShowEndScreen(EndingTitle, EndingMessage, EndingButtonText);
 }
 

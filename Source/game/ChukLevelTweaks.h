@@ -1,4 +1,4 @@
-// 축영(逐影) - 구매 에셋·팀원 레벨을 고치지 않고 게임 중에만 손보는 액터 (등 불빛, 막힌 문틀 통과)
+﻿// 축영(逐影) - 구매 에셋·팀원 레벨을 고치지 않고 게임 중에만 손보는 액터 (등 불빛, 막힌 문틀 통과)
 
 #pragma once
 
@@ -98,6 +98,35 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|BlueprintFix")
 	TArray<FName> ReaderFixPropertyNames = { TEXT("Reader") };
 
+	/**
+	 * 유물 관리자(RelicManager)의 "처음 유물 목록(First Relic Classes)"이 비어 있으면 이 목록으로 채우고 유물을 다시 숨긴다.
+	 * (RelicManager 가 팀원 레벨 인스턴스 궐내각사 안에 있어 목록이 비면, 유물 3개가 모두 같은 종류로 나와
+	 *  4개를 다 찾아도 최종 추격전이 시작되지 않던 문제 해결)
+	 * 맵에서 꽃신·노리개·댕기 BP 를 넣어 두세요. 비녀는 RelicManager 의 Final Relic Class 가 맡는다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|BlueprintFix")
+	TArray<TSubclassOf<class ARelicActor>> FallbackFirstRelicClasses;
+
+	/**
+	 * 이 상자(월드 좌표 Min~Max) 안에 걸친 낮은 난간 등은 캐릭터·자매가 지나갈 수 있게 충돌을 끈다 (게임 중에만, 원본 에셋은 그대로).
+	 * 기본값: 경회루에서 화로 쪽 다리로 내려가는 입구 (돌난간 충돌이 입구를 막고 있었음)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Passage")
+	TArray<FBox> PassageBoxes = { FBox(FVector(15180.f, -36600.f, 80.f), FVector(15800.f, -36400.f, 220.f)) };
+
+	/** 위 상자 안에서 이 글자가 이름(액터·메시)에 들어간 것만 충돌을 끈다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Passage")
+	TArray<FString> PassageClearKeywords = { TEXT("Stonerailing") };
+
+	/** 켜면 플레이어·자매가 맵 아래로 떨어졌을 때 마지막으로 서 있던 곳으로 되돌린다 (연못 바닥 구멍 등) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|FallRescue")
+	bool bFallRescue = true;
+
+	/** 이 높이(Z)보다 아래로 떨어지면 되돌린다 */
+	// 기획 확정(2026-12-13, 기본값으로 위임): 높이 -1000 아래로 떨어지면 되돌림
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|FallRescue")
+	float FallRescueZ = -1000.f;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -109,4 +138,11 @@ private:
 	FTimerHandle DoorwayTimer;
 	FTimerHandle ReaderFixTimer;
 	void FillEmptyReaders();
+	void FixRelicManagers();
+	void ClearPassages();
+	bool bPassagesCleared = false;
+	void CheckFallRescue();
+	FTimerHandle FallRescueTimer;
+	TMap<TWeakObjectPtr<class ACharacter>, FVector> SafeLocations;
+	bool bRelicsFixed = false;
 };

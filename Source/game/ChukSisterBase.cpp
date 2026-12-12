@@ -1,4 +1,4 @@
-// 축영(逐影) - 장화 / 홍련 몬스터 부모 클래스
+﻿// 축영(逐影) - 장화 / 홍련 몬스터 부모 클래스
 
 #include "ChukSisterBase.h"
 
@@ -12,6 +12,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "NavigationSystem.h"
+#include "NavigationPath.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
@@ -29,6 +30,9 @@ AChukSisterBase::AChukSisterBase()
 	GetCharacterMovement()->bOrientRotationToMovement = true;
 	GetCharacterMovement()->RotationRate = FRotator(0.f, 540.f, 0.f);
 	GetCharacterMovement()->MaxWalkSpeed = ApproachSpeed;
+	// 경회루 1층 바닥처럼 약 57cm 높은 턱도 올라갈 수 있게 (기본 45cm 로는 막힘. 플레이어는 130cm)
+	// 기획 확정(2026-12-13, 기본값으로 위임): 자매가 올라갈 수 있는 턱 높이 70cm
+	GetCharacterMovement()->MaxStepHeight = 70.f;
 
 	SisterAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("SisterAudio"));
 	SisterAudio->SetupAttachment(GetCapsuleComponent());
@@ -278,6 +282,34 @@ void AChukSisterBase::MoveTowards(APawn* Player, bool bPlayerHidden, float Delta
 	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	const bool bHasNav = Nav && Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) != nullptr;
 
+	// 쫓는 중인데 한참 제자리면 (턱·문틀에 걸림) 길을 따라 앞으로 순간이동
+	if (!bPlayerHidden && StuckBlinkSeconds > 0.f)
+	{
+		if (FVector::Dist2D(GetActorLocation(), ProgressAnchor) > 100.f)
+		{
+			ProgressAnchor = GetActorLocation();
+			NoProgressTime = 0.f;
+		}
+		else
+		{
+			NoProgressTime += DeltaSeconds;
+			if (NoProgressTime >= StuckBlinkSeconds)
+			{
+				NoProgressTime = 0.f;
+				if (bHasNav && TryStuckBlink(Player))
+				{
+					ProgressAnchor = GetActorLocation();
+					return;
+				}
+			}
+		}
+	}
+	else
+	{
+		ProgressAnchor = GetActorLocation();
+		NoProgressTime = 0.f;
+	}
+
 	// 쫓는 중인데 거의 움직이지 못하면 (길이 끊긴 곳 등) 잠깐 직진
 	if (!bPlayerHidden && GetVelocity().Size2D() < 10.f)
 	{
@@ -296,7 +328,18 @@ void AChukSisterBase::MoveTowards(APawn* Player, bool bPlayerHidden, float Delta
 	if (!AI || !bHasNav || (bDirectMove && !bPlayerHidden))
 	{
 		const FVector Dir = (Player->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-		AddMovementInput(Dir, 1.f);
+		// 길찾기 지도가 있는 맵이면, 앞쪽에 걸을 수 있는 땅이 있을 때만 직진 (연못·낭떠러지로 걸어 들어가지 않게)
+		bool bGroundAhead = true;
+		if (bHasNav)
+		{
+			FNavLocation Ahead;
+			bGroundAhead = Nav->ProjectPointToNavigation(GetActorLocation() + Dir * DirectMoveProbeDistance, Ahead,
+				FVector(50.f, 50.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 100.f));
+		}
+		if (bGroundAhead)
+		{
+			AddMovementInput(Dir, 1.f);
+		}
 		RepathTimer -= DeltaSeconds;
 		if (RepathTimer <= 0.f)
 		{
@@ -345,6 +388,49 @@ void AChukSisterBase::MoveTowards(APawn* Player, bool bPlayerHidden, float Delta
 	{
 		bDirectMove = true;
 	}
+}
+
+bool AChukSisterBase::TryStuckBlink(APawn* Player)
+{
+	UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(this, GetActorLocation(), Player->GetActorLocation(), this);
+	if (!Path || Path->PathPoints.Num() < 2)
+	{
+		return false;
+	}
+	// 길을 따라 StuckBlinkDistance 만큼 간 지점
+	const TArray<FVector>& Points = Path->PathPoints;
+	float Left = StuckBlinkDistance;
+	FVector Target = Points.Last();
+	for (int32 i = 1; i < Points.Num(); ++i)
+	{
+		const float Seg = FVector::Dist(Points[i - 1], Points[i]);
+		if (Seg >= Left)
+		{
+			Target = Points[i - 1] + (Points[i] - Points[i - 1]).GetSafeNormal() * Left;
+			break;
+		}
+		Left -= Seg;
+	}
+	// 플레이어 바로 앞으로는 가지 않음 (억울한 잡힘 방지)
+	if (FVector::Dist(Target, Player->GetActorLocation()) < CatchRadius * 3.f)
+	{
+		return false;
+	}
+	FVector Dest = Target + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f);
+	if (!GetWorld()->FindTeleportSpot(this, Dest, GetActorRotation()))
+	{
+		return false;
+	}
+	const FVector From = GetActorLocation();
+	SetActorLocation(Dest, false, nullptr, ETeleportType::TeleportPhysics);
+	GetCharacterMovement()->StopMovementImmediately();
+	RepathTimer = 0.f;
+	bDirectMove = false;
+	StuckTime = 0.f;
+	UE_LOG(LogTemp, Log, TEXT("[ChukSister] %s 가 걸려서 앞으로 순간이동 (%.0f,%.0f)->(%.0f,%.0f)"),
+		*GetActorNameOrLabel(), From.X, From.Y, Dest.X, Dest.Y);
+	OnStuckBlink(From, Dest);
+	return true;
 }
 
 bool AChukSisterBase::IsPassThroughActor(const AActor* Actor) const
