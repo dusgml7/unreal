@@ -281,7 +281,25 @@ AChukItemPickup* AChukItemSpawner::SpawnAt(int32 EntryIndex, AChukItemSpawnPoint
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AChukItemPickup* Pickup = World->SpawnActor<AChukItemPickup>(Entry.PickupClass, Point->GetActorTransform(), Params);
+	// 지점이 마루(올린 바닥) 밑 땅에 있으면 마루 위로 올려서 생성한다
+	FTransform SpawnTransform = Point->GetActorTransform();
+	if (bLiftAboveRaisedFloor)
+	{
+		const FVector Base = SpawnTransform.GetLocation();
+		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(ChukSpawnRaisedFloor), true, Point);
+		FHitResult UpHit;
+		// 위로 쏴서 바로 위(MaxRaisedFloorHeight 안)에 막는 것이 있으면 = 마루 밑
+		if (World->LineTraceSingleByChannel(UpHit, Base + FVector(0, 0, 5.f), Base + FVector(0, 0, MaxRaisedFloorHeight), ECC_Visibility, TraceParams))
+		{
+			FHitResult DownHit;
+			const FVector From = UpHit.ImpactPoint + FVector(0, 0, 80.f);
+			if (World->LineTraceSingleByChannel(DownHit, From, Base, ECC_Visibility, TraceParams) && DownHit.ImpactNormal.Z > 0.7f)
+			{
+				SpawnTransform.SetLocation(FVector(Base.X, Base.Y, DownHit.ImpactPoint.Z));
+			}
+		}
+	}
+	AChukItemPickup* Pickup = World->SpawnActor<AChukItemPickup>(Entry.PickupClass, SpawnTransform, Params);
 	if (!Pickup)
 	{
 		return nullptr;

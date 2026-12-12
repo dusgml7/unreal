@@ -53,7 +53,12 @@ AActor* UChukInteractComponent::GetInteractTarget() const
 	}
 
 	AActor* HitActor = Hit.GetActor();
-	if (!HitActor || !HitActor->GetClass()->ImplementsInterface(UChukInteractable::StaticClass()))
+	// 모형이 상호작용 액터(예: Chuk Swing Panel)에 붙어 있으면 부모를 대상으로
+	while (HitActor && !HitActor->GetClass()->ImplementsInterface(UChukInteractable::StaticClass()))
+	{
+		HitActor = HitActor->GetAttachParentActor();
+	}
+	if (!HitActor)
 	{
 		return nullptr;
 	}

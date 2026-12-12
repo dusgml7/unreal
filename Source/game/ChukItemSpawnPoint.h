@@ -150,6 +150,14 @@ class GAME_API AChukItemSpawner : public AActor
 public:
 	AChukItemSpawner();
 
+	/** 켜면 지점이 마루(올린 바닥) 밑 땅에 있을 때 마루 위로 올려서 아이템을 만든다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spawn")
+	bool bLiftAboveRaisedFloor = true;
+
+	/** 지점 바로 위 이 높이(cm) 안에 바닥이 있으면 마루 밑으로 본다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spawn", meta = (EditCondition = "bLiftAboveRaisedFloor", ClampMin = "10"))
+	float MaxRaisedFloorHeight = 250.f;
+
 	/** 생성할 아이템 목록 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Spawn")
 	TArray<FChukSpawnEntry> SpawnEntries;

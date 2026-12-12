@@ -1,0 +1,268 @@
+// 축영(逐影) - 그냥 놓인 문·창살 모형을 E 로 여닫게 만드는 구역
+
+#include "ChukSwingDoorArea.h"
+
+#include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
+#include "Kismet/GameplayStatics.h"
+#include "ChukInteractable.h"
+
+// ===================== 문 한 짝 =====================
+
+AChukSwingPanel::AChukSwingPanel()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Hinge")));
+	GetRootComponent()->SetMobility(EComponentMobility::Movable);
+}
+
+void AChukSwingPanel::SetOpen(bool bOpen)
+{
+	if (!bInit)
+	{
+		ClosedRotation = GetActorRotation();
+		bInit = true;
+	}
+	if (bTargetOpen == bOpen)
+	{
+		return;
+	}
+	bTargetOpen = bOpen;
+	if (USoundBase* Sound = bOpen ? OpenSound.Get() : CloseSound.Get())
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation());
+	}
+	SetActorTickEnabled(true);
+}
+
+void AChukSwingPanel::Interact_Implementation(AActor* InteractingActor)
+{
+	const bool bOpen = !bTargetOpen;
+	SetOpen(bOpen);
+	for (AChukSwingPanel* Other : Linked)
+	{
+		if (Other)
+		{
+			Other->SetOpen(bOpen);
+		}
+	}
+}
+
+void AChukSwingPanel::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float Step = DeltaSeconds / FMath::Max(0.05f, OpenTime);
+	Alpha = FMath::Clamp(Alpha + (bTargetOpen ? Step : -Step), 0.f, 1.f);
+	const float Eased = FMath::InterpEaseInOut(0.f, 1.f, Alpha, 2.f);
+	SetActorRotation(ClosedRotation + FRotator(0.f, OpenYaw * Eased, 0.f));
+	if ((bTargetOpen && Alpha >= 1.f) || (!bTargetOpen && Alpha <= 0.f))
+	{
+		SetActorTickEnabled(false);
+	}
+}
+
+// ===================== 구역 =====================
+
+AChukSwingDoorArea::AChukSwingDoorArea()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	Box = CreateDefaultSubobject<UBoxComponent>(TEXT("Box"));
+	SetRootComponent(Box);
+	Box->SetBoxExtent(FVector(500.f, 500.f, 300.f));
+	Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Box->SetGenerateOverlapEvents(false);
+	Box->SetCanEverAffectNavigation(false);
+	Box->ShapeColor = FColor(255, 140, 0);
+	Box->SetHiddenInGame(true);
+}
+
+bool AChukSwingDoorArea::IsInside(const FVector& Point) const
+{
+	const FVector Local = Box->GetComponentTransform().InverseTransformPosition(Point);
+	const FVector Ext = Box->GetUnscaledBoxExtent();
+	return FMath::Abs(Local.X) <= Ext.X && FMath::Abs(Local.Y) <= Ext.Y && FMath::Abs(Local.Z) <= Ext.Z;
+}
+
+void AChukSwingDoorArea::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// 1) 대상 모형 모으기
+	struct FPanelInfo
+	{
+		AStaticMeshActor* Actor = nullptr;
+		FVector Center;
+		FVector Axis;   // 문짝 너비 방향 (가로)
+		float HalfWidth = 0.f;
+	};
+	TArray<FPanelInfo> Panels;
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+	{
+		AStaticMeshActor* Actor = *It;
+		UStaticMeshComponent* Mesh = Actor->GetStaticMeshComponent();
+		if (!Mesh || !Mesh->GetStaticMesh())
+		{
+			continue;
+		}
+		const FString MeshName = Mesh->GetStaticMesh()->GetName();
+		bool bMatch = false;
+		for (const FString& Keyword : MeshKeywords)
+		{
+			bMatch |= !Keyword.IsEmpty() && MeshName.Contains(Keyword);
+		}
+		if (!bMatch || !IsInside(Mesh->Bounds.Origin))
+		{
+			continue;
+		}
+		FPanelInfo Info;
+		Info.Actor = Actor;
+		Info.Center = Mesh->Bounds.Origin;
+		const FVector Ext = Mesh->Bounds.BoxExtent;
+		Info.Axis = Ext.X >= Ext.Y ? FVector::XAxisVector : FVector::YAxisVector;
+		Info.HalfWidth = FMath::Max(Ext.X, Ext.Y);
+		Panels.Add(Info);
+	}
+
+	// 2) 짝 찾기 (같은 벽에서 옆에 바로 붙은 문짝)
+	TArray<int32> Partner;
+	Partner.Init(INDEX_NONE, Panels.Num());
+	for (int32 i = 0; i < Panels.Num(); ++i)
+	{
+		for (int32 j = i + 1; j < Panels.Num(); ++j)
+		{
+			if (Partner[i] != INDEX_NONE || Partner[j] != INDEX_NONE || !Panels[i].Axis.Equals(Panels[j].Axis))
+			{
+				continue;
+			}
+			const FVector D = Panels[j].Center - Panels[i].Center;
+			const float Along = FVector::DotProduct(D, Panels[i].Axis);
+			const FVector Off = D - Along * Panels[i].Axis;
+			if (FMath::Abs(FMath::Abs(Along) - (Panels[i].HalfWidth + Panels[j].HalfWidth)) < 15.f && Off.Size() < 15.f)
+			{
+				Partner[i] = j;
+				Partner[j] = i;
+			}
+		}
+	}
+
+	// 3) 돌쩌귀 만들고 모형을 붙이기
+	const FVector AreaCenter = Box->GetComponentLocation();
+	TArray<AChukSwingPanel*> Spawned;
+	Spawned.Init(nullptr, Panels.Num());
+	for (int32 i = 0; i < Panels.Num(); ++i)
+	{
+		const FPanelInfo& P = Panels[i];
+		// 짝이 있으면 짝 반대쪽(바깥) 끝이 돌쩌귀, 없으면 - 쪽 끝
+		float Side = -1.f;
+		if (Partner[i] != INDEX_NONE)
+		{
+			Side = FVector::DotProduct(Panels[Partner[i]].Center - P.Center, P.Axis) > 0.f ? -1.f : 1.f;
+		}
+		FVector Hinge = P.Center + P.Axis * (Side * P.HalfWidth);
+		Hinge.Z = P.Actor->GetActorLocation().Z;
+
+		// 문짝 자유 끝 방향을 돌렸을 때 원하는 쪽(안/밖)으로 가도록 각도 부호 결정
+		const FVector Free = -Side * P.Axis;
+		const FVector Rotated(-Free.Y, Free.X, 0.f); // +90도 돌린 방향
+		FVector ToCenter = AreaCenter - Hinge;
+		ToCenter.Z = 0.f;
+		float Sign = FVector::DotProduct(Rotated, ToCenter) >= 0.f ? 1.f : -1.f;
+		if (!bOpenInward)
+		{
+			Sign = -Sign;
+		}
+
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AChukSwingPanel* Panel = GetWorld()->SpawnActor<AChukSwingPanel>(AChukSwingPanel::StaticClass(), Hinge, FRotator::ZeroRotator, Params);
+		if (!Panel)
+		{
+			continue;
+		}
+		Panel->OpenYaw = OpenAngle * Sign;
+		Panel->OpenTime = OpenTime;
+		Panel->OpenSound = OpenSound;
+		Panel->CloseSound = CloseSound;
+		P.Actor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+		P.Actor->AttachToActor(Panel, FAttachmentTransformRules::KeepWorldTransform);
+		Spawned[i] = Panel;
+	}
+	for (int32 i = 0; i < Panels.Num(); ++i)
+	{
+		if (Spawned[i] && Partner[i] != INDEX_NONE && Spawned[Partner[i]])
+		{
+			Spawned[i]->Linked.Add(Spawned[Partner[i]]);
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("[ChukSwingDoorArea] %s: 문 %d 개를 여닫을 수 있게 만듦"), *GetName(), Panels.Num());
+
+	if (bClearWallsAtDoors)
+	{
+		// 문 자리 모으기: 위에서 만든 격자문 + 상자 안 팀원 문 BP
+		TArray<FBox> DoorBoxes;
+		for (const FPanelInfo& P : Panels)
+		{
+			DoorBoxes.Add(P.Actor->GetStaticMeshComponent()->Bounds.GetBox());
+		}
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			AActor* Actor = *It;
+			if (DoorClassKeyword.IsEmpty() || !Actor->GetClass()->GetName().Contains(DoorClassKeyword)
+				|| !Actor->GetClass()->ImplementsInterface(UChukInteractable::StaticClass()))
+			{
+				continue;
+			}
+			TArray<UStaticMeshComponent*> Meshes;
+			Actor->GetComponents<UStaticMeshComponent>(Meshes);
+			for (UStaticMeshComponent* Mesh : Meshes)
+			{
+				if (Mesh->GetStaticMesh() && IsInside(Mesh->Bounds.Origin))
+				{
+					DoorBoxes.Add(Mesh->Bounds.GetBox());
+				}
+			}
+		}
+		ClearWallsAtDoors(DoorBoxes);
+	}
+}
+
+void AChukSwingDoorArea::ClearWallsAtDoors(const TArray<FBox>& DoorBoxes)
+{
+	int32 Count = 0;
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+	{
+		UStaticMeshComponent* Mesh = It->GetStaticMeshComponent();
+		if (!Mesh || !Mesh->GetStaticMesh() || !IsInside(Mesh->Bounds.Origin))
+		{
+			continue;
+		}
+		const FString MeshName = Mesh->GetStaticMesh()->GetName();
+		bool bWall = false;
+		for (const FString& Keyword : WallMeshKeywords)
+		{
+			bWall |= !Keyword.IsEmpty() && MeshName.Contains(Keyword);
+		}
+		if (!bWall)
+		{
+			continue;
+		}
+		const FBox WallBox = Mesh->Bounds.GetBox();
+		bool bHasDoor = false;
+		for (const FBox& Door : DoorBoxes)
+		{
+			// 문짝 가운데가 벽 상자 안(두께 방향은 조금 여유)에 있으면 그 벽은 문 구멍이 있는 벽
+			bHasDoor |= WallBox.ExpandBy(15.f).IsInside(Door.GetCenter());
+		}
+		if (bHasDoor)
+		{
+			Mesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+			Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+			Mesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+			++Count;
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("[ChukSwingDoorArea] %s: 문 자리 벽 %d 개가 길을 막지 않게 함"), *GetName(), Count);
+}

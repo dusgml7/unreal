@@ -107,6 +107,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sound")
 	TObjectPtr<USoundBase> BgmSound = nullptr;
 
+	/** 배경 음악 크기 (1 = 원래 크기). 기획 요청으로 0.7 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sound", meta = (ClampMin = "0", ClampMax = "2"))
+	float BgmVolume = 0.7f;
+
 	/** 최종 추격전 배경 음악. 비우면 BGM 그대로 */
 	// TODO(기획 확인): 최종 추격전 음악 (아직 없음)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sound")
