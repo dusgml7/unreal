@@ -17,6 +17,14 @@ void AChukPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 게임오버 화면이 바꿔 둔 입력 상태(UI 전용·마우스 표시·일시정지)가 맵을 다시 열어도 남아 있으므로 게임 입력으로 되돌린다
+	if (IsLocalController())
+	{
+		SetInputMode(FInputModeGameOnly());
+		SetShowMouseCursor(false);
+		SetPause(false);
+	}
+
 	BindDiaryEvents(GetPawn());
 
 	if (!IsLocalController() || !HUDWidgetClass)

@@ -491,6 +491,11 @@ void AChukGameDirector::ShowEndScreen(const FText& Title, const FText& Message, 
 void AChukGameDirector::RestartGame()
 {
 	UGameplayStatics::SetGamePaused(this, false);
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->SetShowMouseCursor(false);
+	}
 
 	UChukSaveSubsystem* Save = GetWorld()->GetSubsystem<UChukSaveSubsystem>();
 	// 아침이 되어 끝났으면 세이브의 시간도 이미 다 지났으므로 항상 처음부터

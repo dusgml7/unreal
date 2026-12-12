@@ -107,7 +107,16 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	/**
+	 * 켜면 건물 묶음 BP(예: 근정전 BPP_Geunjeonjeon_one) 안의 "조각(인스턴스)"으로 된 문·벽도 찾아서
+	 * 게임 시작 때 따로 움직이는 모형으로 떼어 낸다. (조각은 하나씩 움직일 수 없어서)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Door")
+	bool bIncludeInstancedMeshes = true;
+
 private:
 	bool IsInside(const FVector& Point) const;
 	void ClearWallsAtDoors(const TArray<FBox>& DoorBoxes);
+	/** 상자 안 인스턴스 조각 중 이름이 맞는 것을 Static Mesh Actor 로 떼어 낸다 */
+	void DetachInstances(const TArray<FString>& Keywords);
 };

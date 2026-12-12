@@ -229,8 +229,16 @@ void AChukSisterBase::Tick(float DeltaSeconds)
 		SetChasing(false);
 	}
 
+	// 은신처에서 막 나왔으면 잠깐 잡지 않음
+	if (bWasPlayerHidden && !bPlayerHidden)
+	{
+		CatchGraceRemaining = CatchGraceAfterHide;
+	}
+	bWasPlayerHidden = bPlayerHidden;
+	CatchGraceRemaining = FMath::Max(0.f, CatchGraceRemaining - DeltaSeconds);
+
 	// 잡기 (가까움 + 같은 층 + 사이에 벽 없음)
-	if (!bPlayerHidden && CanCatch(Player))
+	if (!bPlayerHidden && CatchGraceRemaining <= 0.f && CanCatch(Player))
 	{
 		SetAIActive(false);
 		OnCaughtPlayer(Player);
@@ -298,11 +306,20 @@ void AChukSisterBase::MoveTowards(APawn* Player, bool bPlayerHidden, float Delta
 		// 숨은 플레이어 주변을 돌아다님 (도착하면 다음 지점)
 		if (!bWandering || bIdle)
 		{
+			// 은신처 바로 옆은 피해서 돌아다님 (몇 번 다시 뽑아 봄)
 			FNavLocation Point;
-			if (Nav->GetRandomReachablePointInRadius(Player->GetActorLocation(), HiddenWanderRadius, Point))
+			for (int32 Try = 0; Try < 8; ++Try)
 			{
-				AI->MoveToLocation(Point.Location, 50.f);
-				bWandering = true;
+				if (!Nav->GetRandomReachablePointInRadius(Player->GetActorLocation(), HiddenWanderRadius, Point))
+				{
+					break;
+				}
+				if (FVector::Dist2D(Point.Location, Player->GetActorLocation()) >= HiddenKeepDistance)
+				{
+					AI->MoveToLocation(Point.Location, 50.f);
+					bWandering = true;
+					break;
+				}
 			}
 		}
 		return;

@@ -2,6 +2,8 @@
 
 #include "ChukGaugeComponent.h"
 
+#include "ChukGameDirector.h"
+
 #include "ChukHideComponent.h"
 #include "ChukInventoryComponent.h"
 #include "ChukSisterBase.h"
@@ -110,6 +112,14 @@ void UChukGaugeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	bLookingAtSister = bSeeAny && !bSightBlocked;
 	bHearingSister = bHearAny && !bSoundBlocked;
 
+	// 타이머 시작 전에는 공포·정신력 변화 없음 (달리기 게이지만 아래에서 계속 처리)
+	if (AreGaugesFrozen())
+	{
+		LookTime = 0.f;
+		DarknessTime = 0.f;
+	}
+	else
+	{
 	// 2) 공포 게이지
 	if (bLookingAtSister)
 	{
@@ -175,6 +185,8 @@ void UChukGaugeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		DarknessTime = 0.f; // 등불을 다시 켜면 처음부터 다시 셈
 	}
 
+	}
+
 	// 5) 달리기 게이지: 실제로 달리는 중이면 감소, 아니면 회복
 	{
 		const ACharacter* Character = Cast<ACharacter>(GetOwner());
@@ -219,12 +231,30 @@ void UChukGaugeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 
 void UChukGaugeComponent::AddFear(float Amount)
 {
+	if (AreGaugesFrozen())
+	{
+		return;
+	}
 	SetFearInternal(Fear + Amount);
 }
 
 void UChukGaugeComponent::AddSanity(float Amount)
 {
+	if (AreGaugesFrozen())
+	{
+		return;
+	}
 	SetSanityInternal(Sanity + Amount);
+}
+
+bool UChukGaugeComponent::AreGaugesFrozen() const
+{
+	if (!bFreezeBeforeTimerStarts)
+	{
+		return false;
+	}
+	const AChukGameDirector* Director = AChukGameDirector::Find(this);
+	return Director && Director->GetPhase() == EChukGamePhase::Prologue;
 }
 
 bool UChukGaugeComponent::IsInDarkness() const

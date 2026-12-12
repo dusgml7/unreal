@@ -255,6 +255,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Target", meta = (ClampMin = "0.1"))
 	float TargetRefreshInterval = 1.f;
 
+	/**
+	 * 켜면 게임 타이머가 시작되기 전(시작 문을 넘기 전, Prologue)에는 공포·정신력이 오르내리지 않는다.
+	 * 달리기 게이지는 그대로 줄고 찬다. (기획: 타이머 시작 전에는 달리기 게이지만 변함)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Gauge")
+	bool bFreezeBeforeTimerStarts = true;
+
+	/** 지금 공포·정신력이 멈춰 있는지 (타이머 시작 전) */
+	UFUNCTION(BlueprintPure, Category = "Chuk|Gauge")
+	bool AreGaugesFrozen() const;
+
 	// ===================== 디버그 =====================
 
 	/** 켜면 게임 화면 왼쪽 위에 게이지 값과 단계를 글자로 표시 (테스트용) */

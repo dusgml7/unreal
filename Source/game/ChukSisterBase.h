@@ -149,14 +149,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|Look")
 	bool bOverrideMeshRotation = true;
 
-	/** 메시 회전. 서 있고 앞(이동 방향)을 보게 하는 값 = Pitch 0, Yaw 90 */
+	/** 메시 회전. 서 있고 앞(이동 방향)을 보게 하는 값 = Pitch 0, Yaw -90 (뒤로 뛰면 Yaw 를 180 바꾼다) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|Look", meta = (EditCondition = "bOverrideMeshRotation"))
-	FRotator MeshRotation = FRotator(0.f, 90.f, 0.f);
+	FRotator MeshRotation = FRotator(0.f, -90.f, 0.f);
 
 	/** 플레이어 키의 몇 배로 보일지. 0 이면 크기를 건드리지 않음 */
 	// TODO(기획 확인): 자매 크기 (기획 요청 1.3배)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|Look", meta = (ClampMin = "0"))
 	float SizeVsPlayer = 1.3f;
+
+	/** 플레이어가 은신처에서 나온 뒤 이 시간(초) 동안은 잡지 않는다 (나오자마자 잡히는 것 방지) */
+	// TODO(기획 확인): 은신처에서 나온 직후 안 잡히는 시간
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float CatchGraceAfterHide = 2.f;
+
+	/** 플레이어가 숨어 있을 때 은신처에서 이 거리(cm) 안으로는 다가가지 않는다 */
+	// TODO(기획 확인): 숨어 있을 때 자매가 은신처에 얼마나 가까이 오는지
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
+	float HiddenKeepDistance = 400.f;
 
 	/** 플레이어가 숨어 있을 때 그 주변을 돌아다니는 반경 (cm) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
@@ -234,6 +244,8 @@ private:
 	float DashMultiplier = 1.f;
 	float DashRemaining = 0.f;
 	bool bWandering = false;
+	bool bWasPlayerHidden = false;
+	float CatchGraceRemaining = 0.f;
 	float StuckTime = 0.f;
 	bool bDirectMove = false;
 
