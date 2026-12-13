@@ -207,6 +207,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	FText CaughtMessage = INVTEXT("자매에게 잡혔다");
 
+	// 자매에게 잡혔을 때 점프스케어(자매 얼굴·화면 흔들림)를 보여 줄 시간(초). 이 시간이 지난 뒤 게임오버 화면이 뜬다. 0이면 예전처럼 바로 뜬다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI", meta = (ClampMin = "0"))
+	float CaughtScareSeconds = 1.5f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	FText SanityMessage = INVTEXT("정신을 잃었다");
 
@@ -400,6 +404,10 @@ private:
 	void ShowEndScreen(const FText& Title, const FText& Message, const FText& ButtonText);
 	void ShowEndingScreen();
 	FTimerHandle EndingFadeTimer;
+	FTimerHandle CaughtScareTimer;
+
+	UFUNCTION()
+	void ShowCaughtScreen();
 	void PlayBgm(USoundBase* Sound);
 
 	// 배경음 한 곡이 끝났을 때: 추격전 중이면 시작 음악 → 반복 음악, 반복 음악 → 다시 처음부터
