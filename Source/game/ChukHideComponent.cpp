@@ -1,5 +1,3 @@
-// 축영(逐影) - 플레이어 숨기 상태 / 숨기 횟수 컴포넌트
-
 #include "ChukHideComponent.h"
 
 #include "ChukGaugeComponent.h"
@@ -27,10 +25,7 @@ void UChukHideComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 bool UChukHideComponent::EnterHideSpot(AChukHideSpot* Spot)
 {
-	if (!Spot || IsHiding())
-	{
-		return false;
-	}
+	if (!Spot || IsHiding()) return false;
 
 	if (bHidingDisabled)
 	{
@@ -41,10 +36,7 @@ bool UChukHideComponent::EnterHideSpot(AChukHideSpot* Spot)
 	if (RemainingHides <= 0)
 	{
 		OnHideDenied.Broadcast();
-		if (bBlockWhenNoHidesLeft)
-		{
-			return false;
-		}
+		if (bBlockWhenNoHidesLeft) return false;
 	}
 	else
 	{
@@ -59,7 +51,6 @@ bool UChukHideComponent::EnterHideSpot(AChukHideSpot* Spot)
 	{
 		if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
 		{
-			// 장롱·항아리 안 메시와 겹쳐도 밀려나지 않도록 숨는 동안 충돌을 끈다
 			Character->SetActorEnableCollision(false);
 			Character->SetActorLocation(Spot->GetHideLocation(), false, nullptr, ETeleportType::TeleportPhysics);
 			if (UCharacterMovementComponent* Move = Character->GetCharacterMovement())
@@ -78,10 +69,7 @@ bool UChukHideComponent::EnterHideSpot(AChukHideSpot* Spot)
 void UChukHideComponent::ExitHideSpot()
 {
 	AChukHideSpot* Spot = CurrentSpot;
-	if (!Spot)
-	{
-		return;
-	}
+	if (!Spot) return;
 	CurrentSpot = nullptr;
 	ApplyBlocking(false, false);
 
@@ -91,10 +79,7 @@ void UChukHideComponent::ExitHideSpot()
 		{
 			Character->SetActorLocation(Spot->GetExitLocation(), false, nullptr, ETeleportType::TeleportPhysics);
 			Character->SetActorEnableCollision(true);
-			if (UCharacterMovementComponent* Move = Character->GetCharacterMovement())
-			{
-				Move->SetMovementMode(MOVE_Walking);
-			}
+			if (UCharacterMovementComponent* Move = Character->GetCharacterMovement()) Move->SetMovementMode(MOVE_Walking);
 		}
 	}
 

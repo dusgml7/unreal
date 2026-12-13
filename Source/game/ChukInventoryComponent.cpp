@@ -1,7 +1,6 @@
-// 축영(逐影) - 인벤토리 / 등불 컴포넌트
-
 #include "ChukInventoryComponent.h"
 
+#include "ChukAlgorithms.h"
 #include "ChukGaugeComponent.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
@@ -15,20 +14,11 @@ void UChukInventoryComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (!ItemDataTable)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("[ChukInventory] Item Data Table is not set on %s"), *GetNameSafe(GetOwner()));
-	}
+	if (!ItemDataTable) UE_LOG(LogTemp, Warning, TEXT("[ChukInventory] Item Data Table is not set on %s"), *GetNameSafe(GetOwner()));
 
-	for (const FName& ItemId : StartingItems)
-	{
-		AcquireItem(ItemId);
-	}
+	for (const FName& ItemId : StartingItems) AcquireItem(ItemId);
 
-	if (!SetHeldItem(StartingHeldItem) && Slots.Num() > 0)
-	{
-		SetHeldItem(Slots[0].ItemId);
-	}
+	if (!SetHeldItem(StartingHeldItem) && Slots.Num() > 0) SetHeldItem(Slots[0].ItemId);
 
 	LanternRemainingTime = bLanternLitAtStart ? LanternDuration : 0.f;
 }
@@ -37,7 +27,6 @@ void UChukInventoryComponent::TickComponent(float DeltaTime, ELevelTick TickType
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	// 기획 확정: 등불은 손에 들고 있을 때만 기름(시간)이 줄어든다. 안 들면 멈춤
 	if (LanternRemainingTime > 0.f && IsHoldingLantern())
 	{
 		LanternRemainingTime -= DeltaTime;
@@ -62,49 +51,31 @@ void UChukInventoryComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	}
 }
 
-// ===================== 아이템 =====================
-
 bool UChukInventoryComponent::UseItem(FName ItemId)
 {
 	const FChukItemData* Data = FindItemData(ItemId);
 	FChukInventorySlot* Slot = FindSlot(ItemId);
-	if (!Data || !Slot)
-	{
-		return false;
-	}
+	if (!Data || !Slot) return false;
 
-	// 기획 확정: 등불은 들고 R 을 눌러도 아무 일 없음 (들고 있기만 하면 빛남)
-	if (Data->Effect == EChukItemEffect::Lantern)
-	{
-		return false;
-	}
+	if (Data->Effect == EChukItemEffect::Lantern) return false;
 
 	const bool bUnlimited = Data->MaxUses <= 0;
-	if (!bUnlimited && Slot->RemainingUses <= 0)
-	{
-		return false;
-	}
+	if (!bUnlimited && Slot->RemainingUses <= 0) return false;
 
-	// 효과가 의미 없는 상황인지 먼저 확인
-	if (!bAllowUseWhenNoEffect && !ApplyEffect(*Data, true))
-	{
-		return false;
-	}
+	if (!bAllowUseWhenNoEffect && !ApplyEffect(*Data, true)) return false;
 
 	ApplyEffect(*Data, false);
 
 	if (!bUnlimited)
 	{
 		--Slot->RemainingUses;
-		OnItemUsesChanged.Broadcast(ItemId, Slot->RemainingUses);
+		const int32 Remaining = Slot->RemainingUses;
+		if (SlotSortMode == EChukSlotSortMode::RemainingUses) SortSlots();
+		OnItemUsesChanged.Broadcast(ItemId, Remaining);
 	}
 	OnItemUsed.Broadcast(ItemId);
 
-	// 일기: 아이템 창에서 사용하면 다시 읽기
-	if (Data->Effect == EChukItemEffect::Diary)
-	{
-		OnDiaryRead.Broadcast(ItemId);
-	}
+	if (Data->Effect == EChukItemEffect::Diary) OnDiaryRead.Broadcast(ItemId);
 	return true;
 }
 
@@ -117,7 +88,6 @@ bool UChukInventoryComponent::AcquireItem(FName ItemId)
 		return false;
 	}
 
-	// 줍는 즉시 적용 (쥐 사체, 제웅)
 	if (Data->bApplyOnPickup)
 	{
 		ApplyEffect(*Data, false);
@@ -125,19 +95,16 @@ bool UChukInventoryComponent::AcquireItem(FName ItemId)
 		return true;
 	}
 
-	// 일기: 인벤토리에 넣고, 설정에 따라 주운 순간 바로 읽기
-	if (Data->Effect == EChukItemEffect::Diary && bReadDiaryOnPickup)
-	{
-		OnDiaryRead.Broadcast(ItemId);
-	}
+	if (Data->Effect == EChukItemEffect::Diary && bReadDiaryOnPickup) OnDiaryRead.Broadcast(ItemId);
 
 	if (FChukInventorySlot* Existing = FindSlot(ItemId))
 	{
-		// 이미 있으면 횟수 추가 (무제한 아이템은 변화 없음)
 		if (Data->MaxUses > 0)
 		{
 			Existing->RemainingUses += Data->MaxUses;
-			OnItemUsesChanged.Broadcast(ItemId, Existing->RemainingUses);
+			const int32 Remaining = Existing->RemainingUses;
+			if (SlotSortMode == EChukSlotSortMode::RemainingUses) SortSlots();
+			OnItemUsesChanged.Broadcast(ItemId, Remaining);
 		}
 		return true;
 	}
@@ -145,7 +112,9 @@ bool UChukInventoryComponent::AcquireItem(FName ItemId)
 	FChukInventorySlot NewSlot;
 	NewSlot.ItemId = ItemId;
 	NewSlot.RemainingUses = Data->MaxUses;
+	NewSlot.PickupOrder = NextPickupOrder++;
 	Slots.Add(NewSlot);
+	SortSlots();
 	OnItemAdded.Broadcast(ItemId);
 	OnItemUsesChanged.Broadcast(ItemId, NewSlot.RemainingUses);
 	return true;
@@ -160,10 +129,7 @@ bool UChukInventoryComponent::IsItemUsable(FName ItemId) const
 {
 	const FChukItemData* Data = FindItemData(ItemId);
 	const FChukInventorySlot* Slot = FindSlot(ItemId);
-	if (!Data || !Slot)
-	{
-		return false;
-	}
+	if (!Data || !Slot) return false;
 	return Data->MaxUses <= 0 || Slot->RemainingUses > 0;
 }
 
@@ -171,34 +137,62 @@ int32 UChukInventoryComponent::GetRemainingUses(FName ItemId) const
 {
 	const FChukItemData* Data = FindItemData(ItemId);
 	const FChukInventorySlot* Slot = FindSlot(ItemId);
-	if (!Data || !Slot)
-	{
-		return 0;
-	}
+	if (!Data || !Slot) return 0;
 	return Data->MaxUses <= 0 ? -1 : Slot->RemainingUses;
 }
 
 void UChukInventoryComponent::SetRemainingUses(FName ItemId, int32 Remaining)
 {
-	if (!FindItemData(ItemId))
-	{
-		return;
-	}
+	if (!FindItemData(ItemId)) return;
 	Remaining = FMath::Max(0, Remaining);
 
-	if (FChukInventorySlot* Slot = FindSlot(ItemId))
-	{
-		Slot->RemainingUses = Remaining;
-	}
+	if (FChukInventorySlot* Slot = FindSlot(ItemId)) Slot->RemainingUses = Remaining;
 	else
 	{
 		FChukInventorySlot NewSlot;
 		NewSlot.ItemId = ItemId;
 		NewSlot.RemainingUses = Remaining;
+		NewSlot.PickupOrder = NextPickupOrder++;
 		Slots.Add(NewSlot);
+		SortSlots();
 		OnItemAdded.Broadcast(ItemId);
 	}
 	OnItemUsesChanged.Broadcast(ItemId, Remaining);
+}
+
+int32 UChukInventoryComponent::GetSortGroup(const FChukInventorySlot& Slot) const
+{
+	const FChukItemData* Data = FindItemData(Slot.ItemId);
+	if (Data && Data->Effect == EChukItemEffect::Lantern) return 0;
+	return StartingItems.Contains(Slot.ItemId) ? 1 : 2;
+}
+
+void UChukInventoryComponent::SetSlotSortMode(EChukSlotSortMode NewMode)
+{
+	SlotSortMode = NewMode;
+	SortSlots();
+	OnHeldItemChanged.Broadcast(HeldItemId);
+}
+
+void UChukInventoryComponent::SortSlots()
+{
+	if (!bUseMergeSortSlots) return;
+	if (SlotSortMode == EChukSlotSortMode::RemainingUses)
+	{
+		// 횟수 제한 없는 아이템(등불·일기)은 맨 앞. 같은 횟수면 원래 순서 유지(안정 정렬)
+		FChukAlgorithms::MergeSort(Slots, [this](const FChukInventorySlot& A, const FChukInventorySlot& B)
+		{
+			const int32 UA = GetRemainingUses(A.ItemId) < 0 ? MAX_int32 : A.RemainingUses;
+			const int32 UB = GetRemainingUses(B.ItemId) < 0 ? MAX_int32 : B.RemainingUses;
+			return UA > UB;
+		});
+		return;
+	}
+	FChukAlgorithms::MergeSort(Slots, [this](const FChukInventorySlot& A, const FChukInventorySlot& B)
+	{
+		const int32 GA = GetSortGroup(A), GB = GetSortGroup(B);
+		return GA != GB ? GA < GB : A.PickupOrder < B.PickupOrder;
+	});
 }
 
 bool UChukInventoryComponent::GetItemData(FName ItemId, FChukItemData& OutData) const
@@ -211,14 +205,9 @@ bool UChukInventoryComponent::GetItemData(FName ItemId, FChukItemData& OutData) 
 	return false;
 }
 
-// ===================== 손에 든 아이템 =====================
-
 bool UChukInventoryComponent::SetHeldItem(FName ItemId)
 {
-	if (!HasItem(ItemId))
-	{
-		return false;
-	}
+	if (!HasItem(ItemId)) return false;
 	if (HeldItemId != ItemId)
 	{
 		HeldItemId = ItemId;
@@ -234,10 +223,7 @@ bool UChukInventoryComponent::SelectHeldItemByIndex(int32 Index)
 
 void UChukInventoryComponent::CycleHeldItem(int32 Direction)
 {
-	if (Slots.Num() == 0 || Direction == 0)
-	{
-		return;
-	}
+	if (Slots.Num() == 0 || Direction == 0) return;
 	// TODO(기획 확인): 다 쓴(횟수 0) 아이템도 휠로 고를 수 있는지 (지금은 고를 수 있고, 사용만 안 됨)
 	const int32 Current = Slots.IndexOfByPredicate([this](const FChukInventorySlot& S) { return S.ItemId == HeldItemId; });
 	const int32 Step = Direction > 0 ? 1 : -1;
@@ -249,8 +235,6 @@ bool UChukInventoryComponent::UseHeldItem()
 {
 	return !HeldItemId.IsNone() && UseItem(HeldItemId);
 }
-
-// ===================== 등불 =====================
 
 float UChukInventoryComponent::GetLanternIntensity01() const
 {
@@ -275,19 +259,10 @@ void UChukInventoryComponent::SetLanternRemainingTime(float Seconds)
 	LanternRemainingTime = FMath::Clamp(Seconds, 0.f, LanternDuration);
 }
 
-// ===================== 내부 =====================
-
 const FChukItemData* UChukInventoryComponent::FindItemData(FName ItemId) const
 {
-	if (!ItemDataTable || ItemId.IsNone())
-	{
-		return nullptr;
-	}
-	if (const FChukItemData* Row = ItemDataTable->FindRow<FChukItemData>(ItemId, TEXT("ChukInventory"), false))
-	{
-		return Row;
-	}
-	// 두루마리(Diary01~04)는 아이템 표의 일기 줄을 빌려 쓴다
+	if (!ItemDataTable || ItemId.IsNone()) return nullptr;
+	if (const FChukItemData* Row = ItemDataTable->FindRow<FChukItemData>(ItemId, TEXT("ChukInventory"), false)) return Row;
 	if (!DiaryIdPrefix.IsEmpty() && ItemId.ToString().StartsWith(DiaryIdPrefix) && !DiaryItemRow.IsNone())
 	{
 		return ItemDataTable->FindRow<FChukItemData>(DiaryItemRow, TEXT("ChukInventory"), false);
@@ -336,7 +311,6 @@ bool UChukInventoryComponent::ApplyEffect(const FChukItemData& Data, bool bCheck
 		return true;
 
 	default:
-		// 등불·일기·효과 없음: 게이지 변화 없음
 		return true;
 	}
 }

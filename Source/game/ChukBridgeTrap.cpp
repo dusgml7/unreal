@@ -1,5 +1,3 @@
-// 축영(逐影) - 방해 공격: 다리 파괴
-
 #include "ChukBridgeTrap.h"
 
 #include "ChukGameDirector.h"
@@ -28,17 +26,11 @@ void AChukBridgeTrap::BeginPlay()
 
 void AChukBridgeTrap::HandleOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
-	if (bTriggered || !OtherActor || OtherActor != UGameplayStatics::GetPlayerPawn(this, 0))
-	{
-		return;
-	}
+	if (bTriggered || !OtherActor || OtherActor != UGameplayStatics::GetPlayerPawn(this, 0)) return;
 	if (bOnlyDuringFinalChase)
 	{
 		const AChukGameDirector* Director = AChukGameDirector::Find(this);
-		if (!Director || Director->GetPhase() != EChukGamePhase::FinalChase)
-		{
-			return;
-		}
+		if (!Director || Director->GetPhase() != EChukGamePhase::FinalChase) return;
 	}
 	bTriggered = true;
 
@@ -48,10 +40,7 @@ void AChukBridgeTrap::HandleOverlap(UPrimitiveComponent* OverlappedComp, AActor*
 		Character->GetCharacterMovement()->DisableMovement();
 		GetWorldTimerManager().SetTimer(StunTimer, this, &AChukBridgeTrap::EndStun, FMath::Max(0.01f, StunSeconds), false);
 	}
-	if (BreakSound)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, BreakSound, GetActorLocation());
-	}
+	if (BreakSound) UGameplayStatics::PlaySoundAtLocation(this, BreakSound, GetActorLocation());
 	OnBridgeBroken(OtherActor);
 }
 

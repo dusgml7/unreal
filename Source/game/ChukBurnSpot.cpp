@@ -1,5 +1,3 @@
-// 축영(逐影) - 유품 태우는 곳
-
 #include "ChukBurnSpot.h"
 
 #include "ChukGameDirector.h"
@@ -14,7 +12,6 @@ AChukBurnSpot::AChukBurnSpot()
 
 	InteractBox = CreateDefaultSubobject<UBoxComponent>(TEXT("InteractBox"));
 	InteractBox->SetBoxExtent(FVector(80.f, 80.f, 80.f));
-	// E 키 검사(Visibility)에만 걸리고 몸은 통과
 	InteractBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	InteractBox->SetCollisionResponseToAllChannels(ECR_Ignore);
 	InteractBox->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
@@ -38,17 +35,8 @@ void AChukBurnSpot::Interact_Implementation(AActor* InteractingActor)
 		return;
 	}
 
-	for (int32 i = 0; i < UChukRelicSubsystem::RelicCount; ++i)
-	{
-		Relics->BurnRelic(static_cast<EChukRelicType>(i));
-	}
-	if (BurnSound)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, BurnSound, GetActorLocation());
-	}
+	for (int32 i = 0; i < UChukRelicSubsystem::RelicCount; ++i) Relics->BurnRelic(static_cast<EChukRelicType>(i));
+	if (BurnSound) UGameplayStatics::PlaySoundAtLocation(this, BurnSound, GetActorLocation());
 	OnRelicsBurned();
-	if (Director)
-	{
-		Director->FinishGame();
-	}
+	if (Director) Director->FinishGame();
 }

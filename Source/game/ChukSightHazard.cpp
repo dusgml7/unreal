@@ -1,5 +1,3 @@
-// 축영(逐影) - 보는 순간 발동하는 물체 (쥐 사체, 제웅)
-
 #include "ChukSightHazard.h"
 
 #include "ChukInventoryComponent.h"
@@ -13,7 +11,7 @@
 AChukSightHazard::AChukSightHazard()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.TickInterval = 0.1f; // 매 프레임 검사할 필요는 없음
+	PrimaryActorTick.TickInterval = 0.1f;
 	bDestroyOnPickup = false;
 }
 
@@ -21,10 +19,7 @@ void AChukSightHazard::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (bTriggered)
-	{
-		return;
-	}
+	if (bTriggered) return;
 
 	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
 	APawn* Viewer = PC ? PC->GetPawn() : nullptr;
@@ -38,54 +33,33 @@ void AChukSightHazard::Tick(float DeltaSeconds)
 			FString::Printf(TEXT("[Sight] %s %s  seen %.1f/%.1fs"), *GetName(), *Debug, SeenTime, SightTimeRequired));
 	}
 
-	if (!bSeen)
-	{
-		return;
-	}
+	if (!bSeen) return;
 
-	if (SeenTime < SightTimeRequired)
-	{
-		return;
-	}
+	if (SeenTime < SightTimeRequired) return;
 
 	UChukInventoryComponent* Inventory = Viewer->FindComponentByClass<UChukInventoryComponent>();
-	if (!Inventory || !Inventory->AcquireItem(ItemId))
-	{
-		return;
-	}
+	if (!Inventory || !Inventory->AcquireItem(ItemId)) return;
 
 	bTriggered = true;
 	SetActorTickEnabled(false);
 	OnSeenByPlayer(Viewer);
-	if (bDestroyAfterSeen)
-	{
-		Destroy();
-	}
+	if (bDestroyAfterSeen) Destroy();
 }
 
 bool AChukSightHazard::IsSeenBy(const APawn* Viewer, FString* OutDebug) const
 {
 	const APlayerController* PC = Cast<APlayerController>(Viewer->GetController());
-	if (!PC)
-	{
-		return false;
-	}
+	if (!PC) return false;
 
 	FVector EyeLocation;
 	FRotator EyeRotation;
 	PC->GetPlayerViewPoint(EyeLocation, EyeRotation);
 
-	// 보이는 모양(메시)의 가운데를 본다. 메시가 없으면 액터 위치
 	const FVector Target = (Mesh && Mesh->GetStaticMesh()) ? Mesh->Bounds.Origin : GetActorLocation();
 
-	// 거리는 카메라가 아니라 캐릭터 기준 (3인칭 카메라는 캐릭터 뒤 몇 m 에 있으므로)
 	const float Distance = FVector::Dist(Target, Viewer->GetActorLocation());
-	if (Distance > SightMaxDistance)
-	{
-		return false; // 멀리 있는 것은 디버그 표시도 하지 않음
-	}
+	if (Distance > SightMaxDistance) return false;
 
-	// 화면(카메라)에 걸려 있는지 — 카메라 뒤쪽이면 투영 실패
 	FVector2D ScreenPos;
 	int32 ViewX = 0, ViewY = 0;
 	PC->GetViewportSize(ViewX, ViewY);
@@ -102,7 +76,6 @@ bool AChukSightHazard::IsSeenBy(const APawn* Viewer, FString* OutDebug) const
 		return false;
 	}
 
-	// 사이에 벽이 있는지. 이 물체 자신에 맞거나, 아무것도 안 맞거나, 물체 바로 옆(바닥 등)에서 맞으면 보이는 것
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ChukSightHazard), false, Viewer);
 	Params.AddIgnoredActor(this);
 	FHitResult Hit;

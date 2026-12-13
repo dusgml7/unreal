@@ -1,11 +1,7 @@
-﻿// 축영(逐影) - 게임 중에만 레벨을 손보는 액터
-
-#include "ChukLevelTweaks.h"
+﻿#include "ChukLevelTweaks.h"
 
 #include "ChukHideSpot.h"
 #include "ChukPlayArea.h"
-#include "RelicActor.h"
-#include "RelicManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -27,10 +23,7 @@ bool AChukLevelTweaks::NameMatches(const FString& Name, const TArray<FString>& K
 {
 	for (const FString& Keyword : Keywords)
 	{
-		if (!Keyword.IsEmpty() && Name.Contains(Keyword))
-		{
-			return true;
-		}
+		if (!Keyword.IsEmpty() && Name.Contains(Keyword)) return true;
 	}
 	return false;
 }
@@ -53,14 +46,10 @@ void AChukLevelTweaks::AddLamp(const FBox& Bounds)
 void AChukLevelTweaks::BeginPlay()
 {
 	Super::BeginPlay();
-
-	// 팀원 BP 의 빈 Reader 변수 채우기: 바로 한 번 + 캐릭터가 바뀔 때(부활 등)를 위해 1초마다
+	FullScanUntil = GetWorld()->GetTimeSeconds() + 15.f;
 	FillEmptyReaders();
 	ClearPassages();
-	if (bFallRescue)
-	{
-		GetWorldTimerManager().SetTimer(FallRescueTimer, this, &AChukLevelTweaks::CheckFallRescue, 0.25f, true);
-	}
+	if (bFallRescue) GetWorldTimerManager().SetTimer(FallRescueTimer, this, &AChukLevelTweaks::CheckFallRescue, 0.25f, true);
 	GetWorldTimerManager().SetTimer(ReaderFixTimer, this, &AChukLevelTweaks::FillEmptyReaders, 1.f, true);
 
 	int32 LampCount = 0;
@@ -74,10 +63,7 @@ void AChukLevelTweaks::BeginPlay()
 		for (UStaticMeshComponent* Mesh : Meshes)
 		{
 			const UStaticMesh* StaticMesh = Mesh ? Mesh->GetStaticMesh() : nullptr;
-			if (!StaticMesh)
-			{
-				continue;
-			}
+			if (!StaticMesh) continue;
 			const FString MeshName = StaticMesh->GetName();
 
 			if (NameMatches(MeshName, LampMeshKeywords))
@@ -103,7 +89,6 @@ void AChukLevelTweaks::BeginPlay()
 
 			if (NameMatches(MeshName, PassThroughMeshKeywords))
 			{
-				// 플레이 구역 경계에 있는 문(밖으로 나가는 문)은 그대로 막아 둔다
 				if (const AChukPlayArea* Area = AChukPlayArea::Find(this))
 				{
 					if (Area->bLockExitDoors && Area->CrossesBoundary(Mesh->Bounds.GetBox()))
@@ -119,13 +104,9 @@ void AChukLevelTweaks::BeginPlay()
 				GateBoxes.Add(Mesh->Bounds.GetBox());
 				++PassCount;
 			}
-			else if (NameMatches(MeshName, PassThroughNeighborKeywords) && !Mesh->IsA<UInstancedStaticMeshComponent>())
-			{
-				NeighborCandidates.Add(Mesh);
-			}
+			else if (NameMatches(MeshName, PassThroughNeighborKeywords) && !Mesh->IsA<UInstancedStaticMeshComponent>()) NeighborCandidates.Add(Mesh);
 		}
 	}
-	// 문틀 가운데를 감싸는 지붕 조각도 통과 (지붕 충돌 상자가 문 구멍까지 내려와 막는 경우)
 	int32 NeighborCount = 0;
 	for (UStaticMeshComponent* Mesh : NeighborCandidates)
 	{
@@ -149,30 +130,17 @@ void AChukLevelTweaks::BeginPlay()
 	{
 		for (TActorIterator<AChukHideSpot> HideIt(GetWorld()); HideIt; ++HideIt)
 		{
-			if (!HideIt->HiddenViewMaterial)
-			{
-				HideIt->HiddenViewMaterial = DefaultHideViewMaterial;
-			}
+			if (!HideIt->HiddenViewMaterial) HideIt->HiddenViewMaterial = DefaultHideViewMaterial;
 		}
 	}
 
-	if (bClearDoorwayBlockers)
-	{
-		// 문 BP 가 다 불러와진 뒤에 (레벨 인스턴스 포함)
-		GetWorldTimerManager().SetTimer(DoorwayTimer, this, &AChukLevelTweaks::ClearDoorwayBlockers, 0.3f, false);
-	}
+	if (bClearDoorwayBlockers) GetWorldTimerManager().SetTimer(DoorwayTimer, this, &AChukLevelTweaks::ClearDoorwayBlockers, 0.3f, false);
 }
 
 bool AChukLevelTweaks::IsDoorActor(const AActor* Actor) const
 {
-	if (!Actor)
-	{
-		return false;
-	}
-	if (Actor->ActorHasTag(TEXT("ChukDoor")))
-	{
-		return true;
-	}
+	if (!Actor) return false;
+	if (Actor->ActorHasTag(TEXT("ChukDoor"))) return true;
 	const FString ClassName = Actor->GetClass()->GetName();
 	return NameMatches(ClassName, DoorClassKeywords) || ClassName.Contains(TEXT("ChukSwingPanel"));
 }
@@ -186,37 +154,22 @@ void AChukLevelTweaks::ClearDoorwayBlockers()
 	{
 		AActor* Door = *It;
 		const FString ClassName = Door->GetClass()->GetName();
-		if (!NameMatches(ClassName, DoorClassKeywords))
-		{
-			continue;
-		}
+		if (!NameMatches(ClassName, DoorClassKeywords)) continue;
 		++Doors;
 
-		// 문은 자매 길찾기를 막지 않음 (자매는 문을 통과)
 		TArray<UPrimitiveComponent*> DoorPrims;
 		Door->GetComponents<UPrimitiveComponent>(DoorPrims);
-		for (UPrimitiveComponent* Prim : DoorPrims)
-		{
-			Prim->SetCanEverAffectNavigation(false);
-		}
+		for (UPrimitiveComponent* Prim : DoorPrims) Prim->SetCanEverAffectNavigation(false);
 
-		// 문짝 모형 가운데 (상자 트리거 등은 빼고 실제 모형만)
 		FBox DoorBox(ForceInit);
 		TArray<UStaticMeshComponent*> DoorMeshes;
 		Door->GetComponents<UStaticMeshComponent>(DoorMeshes);
 		for (const UStaticMeshComponent* M : DoorMeshes)
 		{
-			if (M->GetStaticMesh())
-			{
-				DoorBox += M->Bounds.GetBox();
-			}
+			if (M->GetStaticMesh()) DoorBox += M->Bounds.GetBox();
 		}
-		if (!DoorBox.IsValid)
-		{
-			continue;
-		}
+		if (!DoorBox.IsValid) continue;
 
-		// 닫힌 문짝 안쪽(가장자리 빼고 60%)과 겹치면서 몸을 막는 다른 조각 = 문 구멍을 막는 조각
 		TArray<FOverlapResult> Overlaps;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(ChukDoorway), false, Door);
 		const FVector Half = DoorBox.GetExtent() * 0.6f;
@@ -230,18 +183,10 @@ void AChukLevelTweaks::ClearDoorwayBlockers()
 			{
 				continue;
 			}
-			// 붙어 있는 부모가 문이면(문짝 조각) 건너뜀
-			if (BlockerOwner->GetAttachParentActor() && IsDoorActor(BlockerOwner->GetAttachParentActor()))
-			{
-				continue;
-			}
-			// 바닥·지붕·인방(문 위 가로대)은 건드리지 않음: 문 가운데 높이를 위아래로 걸쳐 있는 조각(문틀·벽)만
+			if (BlockerOwner->GetAttachParentActor() && IsDoorActor(BlockerOwner->GetAttachParentActor())) continue;
 			const FBox BlockerBox = Blocker->Bounds.GetBox();
 			const float DoorMidZ = DoorBox.GetCenter().Z;
-			if (BlockerBox.Min.Z > DoorBox.Min.Z + 40.f || BlockerBox.Max.Z < DoorMidZ + 30.f)
-			{
-				continue;
-			}
+			if (BlockerBox.Min.Z > DoorBox.Min.Z + 40.f || BlockerBox.Max.Z < DoorMidZ + 30.f) continue;
 			const FVector Ext = Blocker->Bounds.BoxExtent;
 			if (FMath::Max(Ext.X, Ext.Y) > MaxBlockerHalfSize)
 			{
@@ -265,10 +210,7 @@ void AChukLevelTweaks::CheckFallRescue()
 	{
 		ACharacter* Character = *It;
 		const UCharacterMovementComponent* Move = Character->GetCharacterMovement();
-		if (!Move)
-		{
-			continue;
-		}
+		if (!Move) continue;
 		const FVector Location = Character->GetActorLocation();
 		if (Location.Z < FallRescueZ)
 		{
@@ -281,102 +223,59 @@ void AChukLevelTweaks::CheckFallRescue()
 			}
 			continue;
 		}
-		if (Move->IsMovingOnGround())
-		{
-			SafeLocations.Add(Character, Location + FVector(0.f, 0.f, 20.f));
-		}
+		if (Move->IsMovingOnGround()) SafeLocations.Add(Character, Location + FVector(0.f, 0.f, 20.f));
 	}
 }
 
 void AChukLevelTweaks::ClearPassages()
 {
-	if (bPassagesCleared || PassageBoxes.Num() == 0)
-	{
-		return;
-	}
+	if (bPassagesCleared || PassageBoxes.Num() == 0) return;
 	int32 Cleared = 0;
 	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
 	{
 		UStaticMeshComponent* Comp = It->GetStaticMeshComponent();
-		if (!Comp)
-		{
-			continue;
-		}
+		if (!Comp) continue;
 		const FString Names = It->GetName() + TEXT(" ") + GetNameSafe(Comp->GetStaticMesh());
-		if (!NameMatches(Names, PassageClearKeywords))
-		{
-			continue;
-		}
+		if (!NameMatches(Names, PassageClearKeywords)) continue;
 		const FBox Bounds = Comp->Bounds.GetBox();
 		const bool bInBox = PassageBoxes.ContainsByPredicate([&Bounds](const FBox& Box) { return Box.IsValid && Box.Intersect(Bounds); });
-		if (!bInBox)
-		{
-			continue;
-		}
+		if (!bInBox) continue;
 		Comp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 		Comp->SetCanEverAffectNavigation(false);
 		++Cleared;
 	}
 	if (Cleared > 0)
 	{
-		bPassagesCleared = true; // 레벨 인스턴스가 늦게 뜰 수 있어 찾을 때까지 1초마다 다시 시도
+		bPassagesCleared = true;
 		UE_LOG(LogTemp, Log, TEXT("[ChukLevelTweaks] 통로를 막던 난간 충돌 %d 개 끔"), Cleared);
-	}
-}
-
-void AChukLevelTweaks::FixRelicManagers()
-{
-	if (bRelicsFixed || FallbackFirstRelicClasses.Num() == 0)
-	{
-		return;
-	}
-	for (TActorIterator<ARelicManager> It(GetWorld()); It; ++It)
-	{
-		bRelicsFixed = true;
-		const bool bEmpty = !It->FirstRelicClasses.ContainsByPredicate([](const TSubclassOf<ARelicActor>& C) { return C.Get() != nullptr; });
-		if (bEmpty)
-		{
-			It->FirstRelicClasses = FallbackFirstRelicClasses;
-			It->AssignRelics();
-			UE_LOG(LogTemp, Log, TEXT("[ChukLevelTweaks] 유물 관리자 처음 유물 목록이 비어 있어 %d 종류로 채우고 다시 숨김"), FallbackFirstRelicClasses.Num());
-		}
 	}
 }
 
 void AChukLevelTweaks::FillEmptyReaders()
 {
-	// 1초마다 불리므로 늦게 로드되는 레벨 인스턴스 속 유물 관리자도 여기서 고친다
-	FixRelicManagers();
 	ClearPassages();
 
-	if (ReaderFixClassKeywords.Num() == 0 || ReaderFixPropertyNames.Num() == 0)
-	{
-		return;
-	}
+	if (ReaderFixClassKeywords.Num() == 0 || ReaderFixPropertyNames.Num() == 0) return;
 	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
-	if (!Player)
+	if (!Player) return;
+	if (GetWorld()->GetTimeSeconds() < FullScanUntil)
 	{
-		return;
-	}
-	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
-	{
-		AActor* Actor = *It;
-		if (!NameMatches(Actor->GetClass()->GetName(), ReaderFixClassKeywords))
+		ReaderActors.Reset();
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 		{
-			continue;
+			if (NameMatches(It->GetClass()->GetName(), ReaderFixClassKeywords)) ReaderActors.Add(*It);
 		}
+	}
+	for (const TWeakObjectPtr<AActor>& Weak : ReaderActors)
+	{
+		AActor* Actor = Weak.Get();
+		if (!Actor) continue;
 		for (const FName& PropName : ReaderFixPropertyNames)
 		{
 			FObjectPropertyBase* Prop = FindFProperty<FObjectPropertyBase>(Actor->GetClass(), PropName);
-			if (!Prop || !Player->IsA(Prop->PropertyClass))
-			{
-				continue;
-			}
+			if (!Prop || !Player->IsA(Prop->PropertyClass)) continue;
 			UObject* Current = Prop->GetObjectPropertyValue_InContainer(Actor);
-			if (!IsValid(Current))
-			{
-				Prop->SetObjectPropertyValue_InContainer(Actor, Player);
-			}
+			if (!IsValid(Current)) Prop->SetObjectPropertyValue_InContainer(Actor, Player);
 		}
 	}
 }

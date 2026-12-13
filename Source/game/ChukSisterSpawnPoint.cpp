@@ -1,5 +1,3 @@
-// 축영(逐影) - 자매 등장 위치 표시
-
 #include "ChukSisterSpawnPoint.h"
 
 #include "Components/ArrowComponent.h"

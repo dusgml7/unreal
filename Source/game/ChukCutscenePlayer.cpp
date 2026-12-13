@@ -1,6 +1,4 @@
-﻿// 축영(逐影) - 카메라 컷신 재생기
-
-#include "ChukCutscenePlayer.h"
+﻿#include "ChukCutscenePlayer.h"
 
 #include "ChukHUDWidget.h"
 #include "ChukInventoryComponent.h"
@@ -20,8 +18,14 @@
 #include "EngineUtils.h"
 #include "Engine/PostProcessVolume.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
-
-// ===================== 자막 위젯 =====================
+#include "Blueprint/WidgetTree.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/Border.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Engine/Font.h"
+#include "Engine/FontFace.h"
 
 void UChukCutsceneWidget::SetLine(const FText& Speaker, const FText& Text)
 {
@@ -38,6 +42,46 @@ void UChukCutsceneWidget::SetLine(const FText& Speaker, const FText& Text)
 	OnLineChanged(Speaker, Text);
 }
 
+TSharedRef<SWidget> UChukCutsceneWidget::RebuildWidget()
+{
+	// 위젯 블루프린트 없이 쓸 때: 화면 아래 반투명 대사 상자 + 오른쪽 아래 안내 글씨
+	if (WidgetTree && !WidgetTree->RootWidget)
+	{
+		UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Root"));
+		WidgetTree->RootWidget = Root;
+		UBorder* Box = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ui_box"));
+		Box->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, 0.6f));
+		Box->SetPadding(FMargin(48.f, 20.f));
+		UCanvasPanelSlot* BoxSlot = Root->AddChildToCanvas(Box);
+		BoxSlot->SetAnchors(FAnchors(0.1f, 1.f, 0.9f, 1.f));
+		BoxSlot->SetAlignment(FVector2D(0.f, 1.f));
+		BoxSlot->SetOffsets(FMargin(0.f, -40.f, 0.f, 200.f));
+		UVerticalBox* VBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ui_vbox"));
+		Box->SetContent(VBox);
+		ui_speaker = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ui_speaker"));
+		ui_speaker->SetColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.8f, 0.5f)));
+		VBox->AddChildToVerticalBox(ui_speaker)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+		ui_subtitle = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ui_subtitle"));
+		ui_subtitle->SetAutoWrapText(true);
+		VBox->AddChildToVerticalBox(ui_subtitle);
+		ui_skiphint = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ui_skiphint"));
+		ui_skiphint->SetColorAndOpacity(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.6f)));
+		UCanvasPanelSlot* HintSlot = Root->AddChildToCanvas(ui_skiphint);
+		HintSlot->SetAnchors(FAnchors(1.f, 1.f));
+		HintSlot->SetAlignment(FVector2D(1.f, 1.f));
+		HintSlot->SetAutoSize(true);
+		HintSlot->SetPosition(FVector2D(-30.f, -12.f));
+	}
+	return Super::RebuildWidget();
+}
+
+void UChukCutsceneWidget::ApplyFont(const FSlateFontInfo& Speaker, const FSlateFontInfo& Text, const FSlateFontInfo& Hint)
+{
+	if (ui_speaker) ui_speaker->SetFont(Speaker);
+	if (ui_subtitle) ui_subtitle->SetFont(Text);
+	if (ui_skiphint) ui_skiphint->SetFont(Hint);
+}
+
 void UChukCutsceneWidget::SetSkipHint(const FText& Hint)
 {
 	if (ui_skiphint)
@@ -46,8 +90,6 @@ void UChukCutsceneWidget::SetSkipHint(const FText& Hint)
 		ui_skiphint->SetVisibility(Hint.IsEmpty() ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
 	}
 }
-
-// ===================== 컷신 재생기 =====================
 
 AChukCutscenePlayer::AChukCutscenePlayer()
 {
@@ -60,38 +102,25 @@ void AChukCutscenePlayer::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// 다시 시작한 판이면 컷신 없이 바로 끝난 상태로 (밤 조명·왕 숨기기·아이템 지급은 그대로)
 	const FURL& Url = GetWorld()->URL;
 	if (bPlayOnBeginPlay && bSkipOnRestart && (Url.HasOption(TEXT("ChukRestart")) || Url.HasOption(TEXT("ChukLoadSave"))))
 	{
 		UE_LOG(LogTemp, Log, TEXT("[ChukCutscene] 다시 시작이라 컷신 건너뜀"));
-		if (bNightAfterCutscene)
-		{
-			SetNightLighting(true);
-		}
+		if (bNightAfterCutscene) SetNightLighting(true);
 		HandleSequenceFinished();
 		return;
 	}
 
 	if (bPlayOnBeginPlay)
 	{
-		if (StartDelay > 0.f)
-		{
-			GetWorldTimerManager().SetTimer(StartTimer, this, &AChukCutscenePlayer::PlayCutscene, StartDelay, false);
-		}
-		else
-		{
-			PlayCutscene();
-		}
+		if (StartDelay > 0.f) GetWorldTimerManager().SetTimer(StartTimer, this, &AChukCutscenePlayer::PlayCutscene, StartDelay, false);
+		else PlayCutscene();
 	}
 }
 
 void AChukCutscenePlayer::PlayCutscene()
 {
-	if (bPlaying)
-	{
-		return;
-	}
+	if (bPlaying) return;
 	if (!Sequence)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[ChukCutscene] %s : Sequence 가 비어 있어서 컷신을 건너뜀"), *GetName());
@@ -100,6 +129,7 @@ void AChukCutscenePlayer::PlayCutscene()
 	}
 
 	FMovieSceneSequencePlaybackSettings Settings;
+	Settings.bPauseAtEnd = bClickToAdvance;
 	Settings.bDisableMovementInput = true;
 	Settings.bDisableLookAtInput = true;
 	Settings.bHidePlayer = bHidePlayer;
@@ -117,6 +147,8 @@ void AChukCutscenePlayer::PlayCutscene()
 	bPlaying = true;
 	Elapsed = 0.f;
 	CurrentLine = INDEX_NONE;
+	HoldTime = -1.f;
+	bLinesDone = !bClickToAdvance || Lines.Num() == 0;
 	PlayedVoices.Reset();
 
 	SequencePlayer->OnFinished.AddDynamic(this, &AChukCutscenePlayer::HandleSequenceFinished);
@@ -124,19 +156,38 @@ void AChukCutscenePlayer::PlayCutscene()
 
 	SetPlayerLocked(true);
 
-	if (SubtitleWidgetClass)
+	if (Lines.Num() > 0)
 	{
-		SubtitleWidget = CreateWidget<UChukCutsceneWidget>(UGameplayStatics::GetPlayerController(this, 0), SubtitleWidgetClass);
-		if (SubtitleWidget)
+		const TSubclassOf<UChukCutsceneWidget> WidgetClass = SubtitleWidgetClass ? SubtitleWidgetClass : TSubclassOf<UChukCutsceneWidget>(UChukCutsceneWidget::StaticClass());
+		SubtitleWidget = CreateWidget<UChukCutsceneWidget>(UGameplayStatics::GetPlayerController(this, 0), WidgetClass);
+	}
+	if (SubtitleWidget)
+	{
+		SubtitleWidget->AddToViewport(50);
+		// 글씨체: 폰트 페이스만 넣었으면 실행 중에 폰트를 만들어 씀
+		UObject* FontObj = SubtitleFont;
+		if (UFontFace* Face = Cast<UFontFace>(SubtitleFont))
 		{
-			SubtitleWidget->AddToViewport(50);
-			SubtitleWidget->SetLine(FText::GetEmpty(), FText::GetEmpty());
-			SubtitleWidget->SetSkipHint(bSkippable ? SkipHintText : FText::GetEmpty());
+			if (!RuntimeFont)
+			{
+				RuntimeFont = NewObject<UFont>(this);
+				RuntimeFont->FontCacheType = EFontCacheType::Runtime;
+				FTypefaceEntry& Entry = RuntimeFont->CompositeFont.DefaultTypeface.Fonts.AddDefaulted_GetRef();
+				Entry.Name = TEXT("Regular");
+				Entry.Font = FFontData(Face);
+			}
+			FontObj = RuntimeFont;
 		}
+		if (Cast<UFont>(FontObj)) SubtitleWidget->ApplyFont(FSlateFontInfo(FontObj, SpeakerFontSize), FSlateFontInfo(FontObj, SubtitleFontSize), FSlateFontInfo(FontObj, HintFontSize));
+		SubtitleWidget->SetLine(FText::GetEmpty(), FText::GetEmpty());
+		FText Hint = bSkippable ? SkipHintText : FText::GetEmpty();
+		if (bClickToAdvance) Hint = Hint.IsEmpty() ? AdvanceHintText : FText::Format(NSLOCTEXT("Chuk", "CutsceneHints", "{0}    {1}"), AdvanceHintText, Hint);
+		SubtitleWidget->SetSkipHint(Hint);
 	}
 
 	SetActorTickEnabled(true);
 	SequencePlayer->Play();
+	if (!bLinesDone) ShowLine(0);
 	OnCutsceneStarted.Broadcast();
 	UE_LOG(LogTemp, Log, TEXT("[ChukCutscene] 컷신 시작: %s"), *GetNameSafe(Sequence));
 }
@@ -145,8 +196,57 @@ void AChukCutscenePlayer::SkipCutscene()
 {
 	if (bPlaying && bSkippable && SequencePlayer)
 	{
+		bLinesDone = true;
 		SequencePlayer->GoToEndAndStop();
+		if (bPlaying) HandleSequenceFinished();
 	}
+}
+
+float AChukCutscenePlayer::GetSequenceTime() const
+{
+	return SequencePlayer ? (float)SequencePlayer->GetCurrentTime().AsSeconds() : 0.f;
+}
+
+float AChukCutscenePlayer::GetSequenceLength() const
+{
+	return SequencePlayer ? (float)SequencePlayer->GetEndTime().AsSeconds() : 0.f;
+}
+
+void AChukCutscenePlayer::ShowLine(int32 Index)
+{
+	CurrentLine = Index;
+	const FChukCutsceneLine& Line = Lines[Index];
+	if (SubtitleWidget) SubtitleWidget->SetLine(Line.Speaker, Line.Text);
+	if (Line.Voice) UGameplayStatics::PlaySound2D(this, Line.Voice);
+	if (Line.SequenceHoldTime >= 0.f) HoldTime = Line.SequenceHoldTime;
+	ApplyHold();
+	UE_LOG(LogTemp, Log, TEXT("[ChukCutscene] 대사 %d / %d (시퀀스 %.1f초에서 멈춤)"), Index + 1, Lines.Num(), HoldTime);
+}
+
+void AChukCutscenePlayer::ApplyHold()
+{
+	if (!SequencePlayer) return;
+	// 멈출 시간보다 앞이면 재생, 지났으면 그 화면에서 멈춤 (시퀀스 끝을 넘지 않게)
+	const float Target = FMath::Min(HoldTime, GetSequenceLength() - 0.05f);
+	if (HoldTime >= 0.f && GetSequenceTime() < Target) SequencePlayer->Play();
+	else if (HoldTime >= 0.f) SequencePlayer->Pause();
+}
+
+void AChukCutscenePlayer::AdvanceLine()
+{
+	if (!bPlaying || bLinesDone) return;
+	if (CurrentLine + 1 < Lines.Num())
+	{
+		ShowLine(CurrentLine + 1);
+		return;
+	}
+	// 마지막 대사까지 봤으면 대사 상자를 닫고 시퀀스 남은 부분 재생 → 끝나면 컷신 종료
+	bLinesDone = true;
+	if (SubtitleWidget) SubtitleWidget->SetLine(FText::GetEmpty(), FText::GetEmpty());
+	if (AfterLinesSound) UGameplayStatics::PlaySound2D(this, AfterLinesSound);
+	UE_LOG(LogTemp, Log, TEXT("[ChukCutscene] 대사 끝 → 시퀀스 남은 부분 재생"));
+	if (SequencePlayer && GetSequenceTime() < GetSequenceLength() - 0.05f) SequencePlayer->Play();
+	else HandleSequenceFinished();
 }
 
 void AChukCutscenePlayer::Tick(float DeltaSeconds)
@@ -155,11 +255,10 @@ void AChukCutscenePlayer::Tick(float DeltaSeconds)
 	if (bPlaying)
 	{
 		Elapsed += DeltaSeconds;
-		UpdateSubtitle();
-		if (bHideHUD)
-		{
-			HideVisibleWidgets(); // 컷신 도중 새로 뜬 UI(아이템 획득 알림 등)도 숨김
-		}
+		if (!bClickToAdvance) UpdateSubtitle();
+		else if (!bLinesDone && SequencePlayer && SequencePlayer->IsPlaying() && GetSequenceTime() >= FMath::Min(HoldTime, GetSequenceLength() - 0.05f)) SequencePlayer->Pause();
+		else if (bLinesDone && SequencePlayer && SequencePlayer->IsPaused()) HandleSequenceFinished();
+		if (bHideHUD) HideVisibleWidgets();
 	}
 }
 
@@ -169,31 +268,19 @@ void AChukCutscenePlayer::UpdateSubtitle()
 	for (int32 Index = 0; Index < Lines.Num(); ++Index)
 	{
 		const FChukCutsceneLine& Line = Lines[Index];
-		if (Elapsed >= Line.StartTime && Elapsed < Line.StartTime + Line.Duration)
-		{
-			Found = Index;
-		}
+		if (Elapsed >= Line.StartTime && Elapsed < Line.StartTime + Line.Duration) Found = Index;
 	}
-	if (Found == CurrentLine)
-	{
-		return;
-	}
+	if (Found == CurrentLine) return;
 	CurrentLine = Found;
 
 	if (Found == INDEX_NONE)
 	{
-		if (SubtitleWidget)
-		{
-			SubtitleWidget->SetLine(FText::GetEmpty(), FText::GetEmpty());
-		}
+		if (SubtitleWidget) SubtitleWidget->SetLine(FText::GetEmpty(), FText::GetEmpty());
 		return;
 	}
 
 	const FChukCutsceneLine& Line = Lines[Found];
-	if (SubtitleWidget)
-	{
-		SubtitleWidget->SetLine(Line.Speaker, Line.Text);
-	}
+	if (SubtitleWidget) SubtitleWidget->SetLine(Line.Speaker, Line.Text);
 	if (Line.Voice && !PlayedVoices.Contains(Found))
 	{
 		PlayedVoices.Add(Found);
@@ -204,25 +291,14 @@ void AChukCutscenePlayer::UpdateSubtitle()
 void AChukCutscenePlayer::SetPlayerLocked(bool bLocked)
 {
 	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
-	if (!PC)
-	{
-		return;
-	}
+	if (!PC) return;
 
-	// 캐릭터 입력(이동·점프 등) 막기
 	if (APawn* Pawn = PC->GetPawn())
 	{
-		if (bLocked)
-		{
-			Pawn->DisableInput(PC);
-		}
-		else
-		{
-			Pawn->EnableInput(PC);
-		}
+		if (bLocked) Pawn->DisableInput(PC);
+		else Pawn->EnableInput(PC);
 	}
 
-	// 건너뛰기 키
 	if (bLocked && bSkippable)
 	{
 		EnableInput(PC);
@@ -232,12 +308,13 @@ void AChukCutscenePlayer::SetPlayerLocked(bool bLocked)
 			InputComponent->BindKey(SkipKey, IE_Pressed, this, &AChukCutscenePlayer::SkipCutscene);
 		}
 	}
-	else if (!bLocked)
+	if (bLocked && bClickToAdvance)
 	{
-		DisableInput(PC);
+		EnableInput(PC);
+		if (InputComponent) InputComponent->BindKey(AdvanceKey, IE_Pressed, this, &AChukCutscenePlayer::AdvanceLine);
 	}
+	else if (!bLocked) DisableInput(PC);
 
-	// 화면 UI 전부 숨기기 (자막 위젯 제외) → 끝나면 원래 상태로
 	if (bHideHUD)
 	{
 		if (bLocked)
@@ -249,10 +326,7 @@ void AChukCutscenePlayer::SetPlayerLocked(bool bLocked)
 		{
 			for (const TPair<TWeakObjectPtr<UUserWidget>, ESlateVisibility>& Pair : HiddenWidgets)
 			{
-				if (UUserWidget* Widget = Pair.Key.Get())
-				{
-					Widget->SetVisibility(Pair.Value);
-				}
+				if (UUserWidget* Widget = Pair.Key.Get()) Widget->SetVisibility(Pair.Value);
 			}
 			HiddenWidgets.Reset();
 		}
@@ -265,10 +339,7 @@ void AChukCutscenePlayer::HideVisibleWidgets()
 	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, Widgets, UUserWidget::StaticClass(), true);
 	for (UUserWidget* Widget : Widgets)
 	{
-		if (!Widget || Widget == SubtitleWidget || !Widget->IsInViewport() || !Widget->IsVisible())
-		{
-			continue;
-		}
+		if (!Widget || Widget == SubtitleWidget || !Widget->IsInViewport() || !Widget->IsVisible()) continue;
 		HiddenWidgets.Emplace(Widget, Widget->GetVisibility());
 		Widget->SetVisibility(ESlateVisibility::Collapsed);
 	}
@@ -276,6 +347,8 @@ void AChukCutscenePlayer::HideVisibleWidgets()
 
 void AChukCutscenePlayer::HandleSequenceFinished()
 {
+	// 좌클릭 모드에서 대사가 남았는데 시퀀스가 끝에 닿은 경우: 마지막 화면에서 대사를 마저 보여 줌
+	if (bPlaying && !bLinesDone && SequencePlayer) return;
 	const bool bWasPlaying = bPlaying;
 	bPlaying = false;
 	SetActorTickEnabled(false);
@@ -283,10 +356,7 @@ void AChukCutscenePlayer::HandleSequenceFinished()
 	if (bWasPlaying)
 	{
 		SetPlayerLocked(false);
-		if (bNightAfterCutscene)
-		{
-			SetNightLighting(true); // 아침 컷신이 끝나면 밤 시작
-		}
+		if (bNightAfterCutscene) SetNightLighting(true);
 	}
 	if (SequencePlayer)
 	{
@@ -295,7 +365,7 @@ void AChukCutscenePlayer::HandleSequenceFinished()
 	}
 	if (SequenceActor)
 	{
-		SequenceActor->SetLifeSpan(0.5f); // 재생기 콜백 안이라 바로 지우지 않음
+		SequenceActor->SetLifeSpan(0.5f);
 		SequenceActor = nullptr;
 	}
 	SequencePlayer = nullptr;
@@ -305,25 +375,17 @@ void AChukCutscenePlayer::HandleSequenceFinished()
 		SubtitleWidget = nullptr;
 	}
 
-	if (bHasPlayed)
-	{
-		return;
-	}
+	if (bHasPlayed) return;
 	bHasPlayed = true;
 
-	// 컷신 뒤 아이템 지급
 	if (APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0))
 	{
 		if (UChukInventoryComponent* Inventory = Pawn->FindComponentByClass<UChukInventoryComponent>())
 		{
-			for (const FName& ItemId : GiveItemsOnFinish)
-			{
-				Inventory->AcquireItem(ItemId);
-			}
+			for (const FName& ItemId : GiveItemsOnFinish) Inventory->AcquireItem(ItemId);
 		}
 	}
 
-	// 컷신 뒤 사라질 액터 (예: 왕)
 	for (AActor* Actor : HideActorsOnFinish)
 	{
 		if (Actor)
@@ -338,19 +400,13 @@ void AChukCutscenePlayer::HandleSequenceFinished()
 	OnCutsceneFinished.Broadcast();
 }
 
-// ===================== 밤 조명 =====================
-
 void AChukCutscenePlayer::SetNightLighting(bool bNight)
 {
-	if (bNight == bNightApplied)
-	{
-		return;
-	}
+	if (bNight == bNightApplied) return;
 	bNightApplied = bNight;
 
 	if (!bNight)
 	{
-		// 저장해 둔 낮 값으로 되돌린다
 		for (const FSavedLight& Saved : SavedLights)
 		{
 			if (UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(Saved.Comp.Get()))
@@ -379,25 +435,16 @@ void AChukCutscenePlayer::SetNightLighting(bool bNight)
 
 	SavedLights.Reset();
 	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return;
-	}
+	if (!World) return;
 	auto MakeMovable = [](USceneComponent* Comp)
 	{
-		if (Comp->Mobility != EComponentMobility::Movable)
-		{
-			Comp->SetMobility(EComponentMobility::Movable); // 고정 조명은 게임 중에 못 바꾸므로
-		}
+		if (Comp->Mobility != EComponentMobility::Movable) Comp->SetMobility(EComponentMobility::Movable);
 	};
 
 	for (TObjectIterator<UDirectionalLightComponent> It; It; ++It)
 	{
 		UDirectionalLightComponent* Sun = *It;
-		if (Sun->GetWorld() != World || !Sun->IsRegistered())
-		{
-			continue;
-		}
+		if (Sun->GetWorld() != World || !Sun->IsRegistered()) continue;
 		FSavedLight& Saved = SavedLights.AddDefaulted_GetRef();
 		Saved.Comp = Sun;
 		Saved.Intensity = Sun->Intensity;
@@ -409,10 +456,7 @@ void AChukCutscenePlayer::SetNightLighting(bool bNight)
 	for (TObjectIterator<USkyLightComponent> It; It; ++It)
 	{
 		USkyLightComponent* Sky = *It;
-		if (Sky->GetWorld() != World || !Sky->IsRegistered())
-		{
-			continue;
-		}
+		if (Sky->GetWorld() != World || !Sky->IsRegistered()) continue;
 		FSavedLight& Saved = SavedLights.AddDefaulted_GetRef();
 		Saved.Comp = Sky;
 		Saved.Intensity = Sky->Intensity;
@@ -423,16 +467,12 @@ void AChukCutscenePlayer::SetNightLighting(bool bNight)
 	for (TObjectIterator<UExponentialHeightFogComponent> It; It; ++It)
 	{
 		UExponentialHeightFogComponent* Fog = *It;
-		if (Fog->GetWorld() != World || !Fog->IsRegistered())
-		{
-			continue;
-		}
+		if (Fog->GetWorld() != World || !Fog->IsRegistered()) continue;
 		FSavedLight& Saved = SavedLights.AddDefaulted_GetRef();
 		Saved.Comp = Fog;
 		Saved.Color = Fog->FogInscatteringLuminance;
 		Fog->SetFogInscatteringColor(NightFogColor);
 	}
-	// 노출 고정: 맵 전체에 적용되는 후처리 볼륨을 하나 만든다 (게임 중에만 존재)
 	if (bLockNightExposure && !NightExposureVolume)
 	{
 		FActorSpawnParameters Params;
