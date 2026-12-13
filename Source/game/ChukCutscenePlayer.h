@@ -1,4 +1,4 @@
-// 축영(逐影) - 카메라 컷신(레벨 시퀀스) 재생기 : 왕의 명령(오프닝), 왕의 포상(엔딩) 등
+﻿// 축영(逐影) - 카메라 컷신(레벨 시퀀스) 재생기 : 왕의 명령(오프닝), 왕의 포상(엔딩) 등
 
 #pragma once
 
@@ -189,6 +189,13 @@ public:
 	// TODO(기획 확인): 왕이 내리는 무구·등불을 컷신 뒤에 줄지, 처음부터 갖고 있을지
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene")
 	TArray<FName> GiveItemsOnFinish;
+
+	/**
+	 * 컷신이 끝나면 (건너뛰어도) 사라지게 할 액터. 예: 왕 (Chuk_King)
+	 * 레벨에 놓인 컷신 액터의 Details 에서 + 를 눌러 고른다
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene")
+	TArray<TObjectPtr<AActor>> HideActorsOnFinish;
 
 	/** 컷신 재생 (블루프린트에서 직접 불러도 됨) */
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Cutscene")

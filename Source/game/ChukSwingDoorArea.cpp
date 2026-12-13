@@ -1,4 +1,4 @@
-// 축영(逐影) - 그냥 놓인 문·창살 모형을 E 로 여닫게 만드는 구역
+﻿// 축영(逐影) - 그냥 놓인 문·창살 모형을 E 로 여닫게 만드는 구역 (여닫이·미닫이)
 
 #include "ChukSwingDoorArea.h"
 
@@ -25,6 +25,7 @@ void AChukSwingPanel::SetOpen(bool bOpen)
 	if (!bInit)
 	{
 		ClosedRotation = GetActorRotation();
+		ClosedLocation = GetActorLocation();
 		bInit = true;
 	}
 	if (bTargetOpen == bOpen)
@@ -58,7 +59,14 @@ void AChukSwingPanel::Tick(float DeltaSeconds)
 	const float Step = DeltaSeconds / FMath::Max(0.05f, OpenTime);
 	Alpha = FMath::Clamp(Alpha + (bTargetOpen ? Step : -Step), 0.f, 1.f);
 	const float Eased = FMath::InterpEaseInOut(0.f, 1.f, Alpha, 2.f);
-	SetActorRotation(ClosedRotation + FRotator(0.f, OpenYaw * Eased, 0.f));
+	if (bSlide)
+	{
+		SetActorLocation(ClosedLocation + SlideOffset * Eased);
+	}
+	else
+	{
+		SetActorRotation(ClosedRotation + FRotator(0.f, OpenYaw * Eased, 0.f));
+	}
 	if ((bTargetOpen && Alpha >= 1.f) || (!bTargetOpen && Alpha <= 0.f))
 	{
 		SetActorTickEnabled(false);
@@ -206,6 +214,9 @@ void AChukSwingDoorArea::BeginPlay()
 			continue;
 		}
 		Panel->OpenYaw = OpenAngle * Sign;
+		// 미닫이: 짝 반대쪽(바깥)으로 문짝 너비만큼 밀고, 옆 문짝과 겹치지 않게 앞뒤로 살짝 비켜남
+		Panel->bSlide = bSlideOpen;
+		Panel->SlideOffset = -Free * (2.f * P.HalfWidth * SlideWidthRatio) + Rotated * (Sign * SlideDepthOffset);
 		Panel->OpenTime = OpenTime;
 		Panel->OpenSound = OpenSound;
 		Panel->CloseSound = CloseSound;

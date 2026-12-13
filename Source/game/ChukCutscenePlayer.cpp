@@ -1,4 +1,4 @@
-// 축영(逐影) - 카메라 컷신 재생기
+﻿// 축영(逐影) - 카메라 컷신 재생기
 
 #include "ChukCutscenePlayer.h"
 
@@ -307,6 +307,17 @@ void AChukCutscenePlayer::HandleSequenceFinished()
 			{
 				Inventory->AcquireItem(ItemId);
 			}
+		}
+	}
+
+	// 컷신 뒤 사라질 액터 (예: 왕)
+	for (AActor* Actor : HideActorsOnFinish)
+	{
+		if (Actor)
+		{
+			Actor->SetActorHiddenInGame(true);
+			Actor->SetActorEnableCollision(false);
+			UE_LOG(LogTemp, Log, TEXT("[ChukCutscene] 컷신 뒤 숨김: %s"), *Actor->GetActorNameOrLabel());
 		}
 	}
 
