@@ -81,6 +81,9 @@ public:
 	/** 배정 해제. bDestroySpawnedRelic 이면 나타난 유물도 지움 */
 	void ClearRelic(bool bDestroySpawnedRelic);
 
+	/** E 를 안 눌러도 지금 바로 유물을 나타나게 함 (테스트 모드의 "바로 보이기"에서 사용) */
+	void RevealRelicNow() { RevealRelic(); }
+
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 

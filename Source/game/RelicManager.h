@@ -16,6 +16,16 @@
 class ARelicActor;
 class URelicSpotComponent;
 
+/** 유물 배치 방식 */
+UENUM(BlueprintType)
+enum class ERelicPlacementMode : uint8
+{
+	/** 기본: 궐내각사 소품 중 랜덤 3곳 → 다 찾으면 마지막 건물에 마지막 유물 */
+	Random		UMETA(DisplayName = "랜덤 배치 (실제 게임)"),
+	/** 테스트: Test Area 박스 안 소품들에 유물 4개를 처음부터 전부 몰아넣기 */
+	OneBuilding	UMETA(DisplayName = "한 건물에 몰아넣기 (테스트)")
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnRelicFoundSignature, int32, FoundCount, int32, TotalCount, ARelicActor*, Relic);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnFinalRelicReadySignature);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnAllRelicsFoundSignature);
@@ -42,6 +52,23 @@ class GAME_API ARelicManager : public AActor
 
 public:
 	ARelicManager();
+
+	// ---------- 배치 방식 (여기만 바꾸면 두 버전 전환) ----------
+
+	/** 랜덤 배치(실제 게임) / 한 건물에 몰아넣기(테스트) 중 선택 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic|Mode", meta = (DisplayName = "배치 방식"))
+	ERelicPlacementMode PlacementMode = ERelicPlacementMode::Random;
+
+	/**
+	 * [테스트 모드용] 유물 4개를 몰아넣을 건물을 덮는 Trigger Box (또는 Box 컴포넌트가 있는 아무 액터).
+	 * 이 박스 안의 후보 소품(서랍장·선반 등)에 유물 4개가 서로 다른 곳에 들어간다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic|Mode", meta = (DisplayName = "테스트 건물 박스", EditCondition = "PlacementMode == ERelicPlacementMode::OneBuilding"))
+	TObjectPtr<AActor> TestArea;
+
+	/** [테스트 모드용] 켜면 E 를 안 눌러도 시작하자마자 유물이 나타나 있음 (아웃라이너에서도 바로 보임) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic|Mode", meta = (DisplayName = "테스트: 처음부터 보이기", EditCondition = "PlacementMode == ERelicPlacementMode::OneBuilding"))
+	bool bTestRevealImmediately = true;
 
 	// ---------- 후보 ----------
 
@@ -95,6 +122,14 @@ public:
 	/** 상호작용 키 (소품과 같은 키) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic|Input")
 	FKey InteractKey;
+
+	/** 바라보는 방향에서 이 각도(도) 안에 있는 소품의 유물만 E 로 반응 (작을수록 정확히 봐야 함) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic|Input", meta = (ClampMin = "1", ClampMax = "90"))
+	float LookMaxAngle = 25.f;
+
+	/** 화면 가운데로 소품을 찾는 최대 거리 (cm) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic|Input", meta = (ClampMin = "50"))
+	float LookTraceDistance = 400.f;
 
 	/** 켜면 화면 왼쪽 위에 배정 결과, 찾은 개수가 표시됨 (테스트용) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Relic|Debug")
@@ -159,6 +194,8 @@ private:
 	const FRelicCandidateClass* FindCandidateClass(const UClass* Class) const;
 	bool IsExcluded(const AActor* Actor) const;
 	bool IsInFinalArea(const FVector& Location) const;
+	static bool IsInArea(const AActor* Area, const FVector& Location);
+	void AssignRelicsOneBuilding(TArray<URelicSpotComponent*>& Pool);
 	void ActivateFinalRelic();
 	APawn* GetPlayerPawn() const;
 	void DebugMessage(const FString& Message, const FColor& Color = FColor::Yellow) const;
