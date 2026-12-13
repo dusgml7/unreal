@@ -138,6 +138,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Run", meta = (ClampMin = "0"))
 	float RunStaminaDrainPerSecond = 10.f;
 
+	// 켜면 최종 추격전(유물을 다 모은 뒤)부터는 달려도 달리기 게이지가 줄지 않음 (가득 찬 채로 유지)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Run")
+	bool bUnlimitedRunInFinalChase = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Run", meta = (ClampMin = "0"))
 	float RunStaminaRecoveryPerSecond = 5.f;
 

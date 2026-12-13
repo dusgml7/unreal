@@ -139,6 +139,16 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Chuk|Sister")
 	void OnStuckBlink(FVector From, FVector To);
 
+	// 최종 추격전(무조건 추격)인데 길이 없어 못 다가가면, 플레이어 근처(안 보이는 곳)로 순간이동해서 계속 쫓아옴
+	// 순간이동할 때도 위의 On Stuck Blink 이벤트가 불림 (효과음·연출 연결용)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI")
+	bool bWarpNearPlayerInForceChase = true;
+
+	// 순간이동할 때 플레이어와 떨어지는 거리 (cm)
+	// TODO(기획 확인): 최종 추격전에서 길이 막혔을 때 플레이어 몇 m 뒤에 나타날지
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "300", EditCondition = "bWarpNearPlayerInForceChase"))
+	float ForceChaseWarpDistance = 1200.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI")
 	FName PassThroughTag = TEXT("ChukDoor");
 
@@ -275,6 +285,12 @@ private:
 	FVector ProgressAnchor = FVector::ZeroVector;
 	float NoProgressTime = 0.f;
 	bool TryStuckBlink(APawn* Player);
+	bool TryWarpNearPlayer(APawn* Player);
+	// 순간이동했는데 바닥이 없어 떨어진 자리는 다시 고르지 않도록 기억
+	TArray<FVector> FailedWarpSpots;
+	FVector LastWarpDest = FVector::ZeroVector;
+	FVector LastWarpFrom = FVector::ZeroVector;
+	TArray<FVector> PlayerTrail;
 
 	float StuckTime = 0.f;
 	bool bDirectMove = false;

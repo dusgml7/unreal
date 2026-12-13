@@ -629,6 +629,24 @@ void AChukGameDirector::TriggerGameOver(EChukGameOverReason Reason)
 
 	OnGameOver.Broadcast(Reason);
 
+	// 시간 초과(아침): 처형 엔딩 컷신이 있으면 재생
+	if (Reason == EChukGameOverReason::Morning)
+	{
+		for (TActorIterator<AChukCutscenePlayer> It(GetWorld()); It; ++It)
+		{
+			if (It->bPlayOnMorning && It->Sequence)
+			{
+				for (AChukSisterBase* Sister : Sisters)
+				{
+					if (Sister) Sister->StopSisterSounds();
+				}
+				It->OnCutsceneFinished.AddDynamic(this, &AChukGameDirector::HandleMorningCutsceneFinished);
+				It->PlayCutscene();
+				return;
+			}
+		}
+	}
+
 	// 정신력·공포로 죽었으면 쓰러지는 장면 → 옆 모습 확대 → 창
 	const bool bGaugeDeath = Reason == EChukGameOverReason::SanityDepleted || Reason == EChukGameOverReason::FearMaxed;
 	if (bGaugeDeath && PlayDeathScene())
@@ -915,6 +933,33 @@ void AChukGameDirector::HandleEndingCutsceneFinished()
 {
 	if (bTitleRightAfterEndingCutscene && !TitleLevel.IsNull())
 	{
+		FadeOutThenRestart();
+		return;
+	}
+	ShowEndScreen(EndingTitle, EndingMessage, EndingButtonText);
+}
+
+void AChukGameDirector::HandleMorningCutsceneFinished()
+{
+	if (bTitleAfterMorningCutscene && !TitleLevel.IsNull())
+	{
+		bOpenTitleOnRestart = true;
+		FadeOutThenRestart();
+		return;
+	}
+
+	// 게이지·인벤토리 화면은 숨기고, 화면은 검게 둔 채로 다시 시작 창
+	TArray<UUserWidget*> HUDs;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, HUDs, UChukHUDWidget::StaticClass(), false);
+	for (UUserWidget* HUD : HUDs) HUD->SetVisibility(ESlateVisibility::Collapsed);
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	if (PC && PC->PlayerCameraManager) PC->PlayerCameraManager->SetManualCameraFade(1.f, FLinearColor::Black, false);
+	ShowEndScreen(GameOverTitle, MorningMessage, RestartButtonText);
+}
+
+void AChukGameDirector::FadeOutThenRestart()
+{
+	{
 		// 어두워지는 동안 게이지·인벤토리 화면이 다시 보이지 않게
 		TArray<UUserWidget*> HUDs;
 		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, HUDs, UChukHUDWidget::StaticClass(), false);
@@ -930,9 +975,7 @@ void AChukGameDirector::HandleEndingCutsceneFinished()
 			return;
 		}
 		RestartGame();
-		return;
 	}
-	ShowEndScreen(EndingTitle, EndingMessage, EndingButtonText);
 }
 
 void AChukGameDirector::ShowEndScreen(const FText& Title, const FText& Message, const FText& ButtonText)
@@ -974,7 +1017,7 @@ void AChukGameDirector::RestartGame()
 	if (Save) Save->DeleteSavePoint();
 
 	// 게임을 끝까지 깼으면 시작 화면으로
-	if (bVictory && !TitleLevel.IsNull())
+	if ((bVictory || bOpenTitleOnRestart) && !TitleLevel.IsNull())
 	{
 		UGameplayStatics::OpenLevelBySoftObjectPtr(this, TitleLevel, true);
 		return;

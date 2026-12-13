@@ -190,6 +190,17 @@ void AChukSisterBase::Tick(float DeltaSeconds)
 	}
 
 	if (bChasing) LastSeenPlayerLocation = Player->GetActorLocation();
+	if (bForceChase)
+	{
+		// 최종 추격전: 플레이어가 밟고 지나간 자리를 기억 (길이 막혔을 때 순간이동할 곳)
+		const ACharacter* PlayerChar = Cast<ACharacter>(Player);
+		if (PlayerChar && PlayerChar->GetCharacterMovement() && PlayerChar->GetCharacterMovement()->IsMovingOnGround()
+			&& (PlayerTrail.Num() == 0 || FVector::Dist2D(PlayerTrail.Last(), Player->GetActorLocation()) > 150.f))
+		{
+			PlayerTrail.Add(Player->GetActorLocation() + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - PlayerChar->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+			if (PlayerTrail.Num() > 80) PlayerTrail.RemoveAt(0);
+		}
+	}
 	if (bWasPlayerHidden && !bPlayerHidden)
 	{
 		CatchGraceRemaining = CatchGraceAfterHide;
@@ -240,6 +251,12 @@ void AChukSisterBase::MoveTowards(APawn* Player, bool bPlayerHidden, float Delta
 			{
 				NoProgressTime = 0.f;
 				if (bHasNav && TryStuckBlink(Player))
+				{
+					ProgressAnchor = GetActorLocation();
+					return;
+				}
+				// 최종 추격전: 앞으로 순간이동도 못 하면(길이 끊김) 플레이어 근처로 옮겨서라도 계속 쫓아옴
+				if (bHasNav && bForceChase && bWarpNearPlayerInForceChase && TryWarpNearPlayer(Player))
 				{
 					ProgressAnchor = GetActorLocation();
 					return;
@@ -503,6 +520,8 @@ bool AChukSisterBase::TryStuckBlink(APawn* Player)
 		Left -= Seg;
 	}
 	if (FVector::Dist(Target, Player->GetActorLocation()) < CatchRadius * 3.f) return false;
+	// 거의 제자리(1.5m 미만)로만 옮겨지면 소용없으므로 실패로 처리 → 최종 추격전이면 플레이어 근처 순간이동으로 넘어감
+	if (FVector::Dist2D(Target, GetActorLocation()) < 150.f) return false;
 	FVector Dest = Target + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f);
 	if (!GetWorld()->FindTeleportSpot(this, Dest, GetActorRotation())) return false;
 	const FVector From = GetActorLocation();
@@ -514,6 +533,94 @@ bool AChukSisterBase::TryStuckBlink(APawn* Player)
 	UE_LOG(LogTemp, Log, TEXT("[ChukSister] %s 가 걸려서 앞으로 순간이동 (%.0f,%.0f)->(%.0f,%.0f)"),
 		*GetActorNameOrLabel(), From.X, From.Y, Dest.X, Dest.Y);
 	OnStuckBlink(From, Dest);
+	return true;
+}
+
+bool AChukSisterBase::TryWarpNearPlayer(APawn* Player)
+{
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	if (!Nav || !Player) return false;
+	const FVector PlayerLoc = Player->GetActorLocation();
+	if (FVector::Dist2D(GetActorLocation(), PlayerLoc) <= ForceChaseWarpDistance * 1.2f) return false;
+	// 지난번 순간이동 뒤 원래 자리로 되돌아와 있으면(떨어져서 되돌려짐) 그 자리는 실패로 기억
+	if (!LastWarpDest.IsZero() && FVector::Dist2D(GetActorLocation(), LastWarpFrom) < 300.f) FailedWarpSpots.Add(LastWarpDest);
+
+	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	float PlayerFeetZ = PlayerLoc.Z;
+	if (const ACharacter* PlayerChar = Cast<ACharacter>(Player)) PlayerFeetZ -= PlayerChar->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+
+	// 후보 1: 플레이어가 조금 전에 실제로 밟고 지나간 자리 (바닥이 확실함). 최근 것부터
+	TArray<FVector> Candidates;
+	for (int32 i = PlayerTrail.Num() - 1; i >= 0; --i)
+	{
+		const float D = FVector::Dist2D(PlayerTrail[i], PlayerLoc);
+		if (D >= ForceChaseWarpDistance * 0.5f && D <= ForceChaseWarpDistance * 1.5f) Candidates.Add(PlayerTrail[i]);
+	}
+	// 후보 2: 플레이어 뒤쪽 둘레의 길찾기 바닥 (같은 높이만)
+	const FVector Back = -Player->GetActorForwardVector().GetSafeNormal2D();
+	for (int32 Try = 0; Try < 24; ++Try)
+	{
+		const float Angle = (Try % 2 == 0 ? 1.f : -1.f) * (Try / 2) * 15.f;
+		const FVector Dir = Back.RotateAngleAxis(Angle, FVector::UpVector);
+		const float Dist = ForceChaseWarpDistance * (Try < 12 ? 1.f : 0.6f);
+		FNavLocation Point;
+		const FVector Probe(PlayerLoc.X + Dir.X * Dist, PlayerLoc.Y + Dir.Y * Dist, PlayerFeetZ);
+		if (!Nav->ProjectPointToNavigation(Probe, Point, FVector(300.f, 300.f, 150.f))) continue;
+		if (FMath::Abs(Point.Location.Z - PlayerFeetZ) > 150.f) continue;
+		Candidates.Add(Point.Location + FVector(0.f, 0.f, HalfHeight));
+	}
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ChukSisterWarp), false, this);
+	Params.AddIgnoredActor(Player);
+	FVector Best = FVector::ZeroVector;
+	bool bFound = false;
+	bool bBestHidden = false;
+	int32 RejectClose = 0, RejectFailed = 0, RejectFloor = 0, RejectSpot = 0;
+	for (const FVector& C : Candidates)
+	{
+		if (FVector::Dist2D(C, PlayerLoc) < CatchRadius * 3.f) { ++RejectClose; continue; }
+		bool bFailedBefore = false;
+		for (const FVector& Failed : FailedWarpSpots) bFailedBefore |= FVector::Dist2D(Failed, C) < 300.f;
+		if (bFailedBefore) { ++RejectFailed; continue; }
+
+		// 바닥 확인: 자매 몸통 크기로 아래로 훑어서 실제로 설 수 있는 바닥이 있는지
+		FHitResult Floor;
+		const FCollisionShape Shape = FCollisionShape::MakeCapsule(GetCapsuleComponent()->GetScaledCapsuleRadius(), HalfHeight);
+		if (!GetWorld()->SweepSingleByChannel(Floor, C + FVector(0.f, 0.f, 50.f), C - FVector(0.f, 0.f, 150.f), FQuat::Identity, ECC_Pawn, Shape, Params)) { ++RejectFloor; continue; }
+		if (Floor.bStartPenetrating || Floor.ImpactNormal.Z < 0.7f) { ++RejectFloor; continue; }
+		FVector Dest = Floor.Location + FVector(0.f, 0.f, 5.f);
+		const FVector Before = Dest;
+		if (!GetWorld()->FindTeleportSpot(this, Dest, GetActorRotation()) || FVector::Dist(Before, Dest) > 30.f) { ++RejectSpot; continue; }
+
+		// 플레이어 눈에 안 보이는 곳을 우선
+		FHitResult Hit;
+		const bool bOutOfSight = GetWorld()->LineTraceSingleByChannel(Hit, PlayerLoc + FVector(0.f, 0.f, 60.f), Dest, ECC_Visibility, Params);
+		if (!bFound || (bOutOfSight && !bBestHidden))
+		{
+			Best = Dest;
+			bFound = true;
+			bBestHidden = bOutOfSight;
+			if (bOutOfSight) break;
+		}
+	}
+	if (!bFound)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[ChukSister] %s 플레이어 근처 순간이동 실패: 후보 %d (발자취 %d) / 너무 가까움 %d, 실패했던 곳 %d, 바닥 없음 %d, 자리 없음 %d"),
+			*GetActorNameOrLabel(), Candidates.Num(), PlayerTrail.Num(), RejectClose, RejectFailed, RejectFloor, RejectSpot);
+		return false;
+	}
+
+	const FVector From = GetActorLocation();
+	SetActorLocation(Best, false, nullptr, ETeleportType::TeleportPhysics);
+	GetCharacterMovement()->StopMovementImmediately();
+	RepathTimer = 0.f;
+	bDirectMove = false;
+	StuckTime = 0.f;
+	LastWarpFrom = From;
+	LastWarpDest = Best;
+	UE_LOG(LogTemp, Log, TEXT("[ChukSister] %s 가 길이 없어 플레이어 근처로 순간이동 (%.0f,%.0f,%.0f)->(%.0f,%.0f,%.0f) 숨은 곳=%d"),
+		*GetActorNameOrLabel(), From.X, From.Y, From.Z, Best.X, Best.Y, Best.Z, bBestHidden ? 1 : 0);
+	OnStuckBlink(From, Best);
 	return true;
 }
 

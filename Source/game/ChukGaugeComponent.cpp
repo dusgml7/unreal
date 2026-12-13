@@ -154,7 +154,19 @@ void UChukGaugeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		const bool bDraining = bRunning && CanRun() && bMoving;
 
 		const float OldStamina = RunStamina;
-		if (bDraining)
+		const AChukGameDirector* ChaseDirector = bUnlimitedRunInFinalChase ? AChukGameDirector::Find(this) : nullptr;
+		if (ChaseDirector && ChaseDirector->GetPhase() == EChukGamePhase::FinalChase)
+		{
+			// 최종 추격전: 달리기 게이지 무한
+			RunStamina = MaxRunStamina;
+			if (bRunExhausted)
+			{
+				bRunExhausted = false;
+				ApplySpeed();
+				OnRunExhaustedChanged.Broadcast(false);
+			}
+		}
+		else if (bDraining)
 		{
 			RunStamina = FMath::Max(0.f, RunStamina - RunStaminaDrainPerSecond * DeltaTime);
 			if (RunStamina <= 0.f)

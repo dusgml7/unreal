@@ -84,6 +84,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene")
 	bool bPlayOnGameCleared = false;
 
+	// 켜면 유품을 다 못 태우고 아침이 왔을 때(시간 초과) 이 컷신을 재생 (처형 엔딩)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene")
+	bool bPlayOnMorning = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene", meta = (ClampMin = "0"))
 	float StartDelay = 0.2f;
 

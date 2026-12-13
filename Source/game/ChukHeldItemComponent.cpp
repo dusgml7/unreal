@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "TimerManager.h"
+#include "Components/LightComponent.h"
 
 UChukHeldItemComponent::UChukHeldItemComponent()
 {
@@ -37,6 +38,7 @@ void UChukHeldItemComponent::BeginPlay()
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().SetTimer(LanternRefreshTimer, this, &UChukHeldItemComponent::RefreshLanternVisibility, 0.3f, false);
+		if (bDimLanternLight) World->GetTimerManager().SetTimer(LanternDimTimer, this, &UChukHeldItemComponent::UpdateLanternLight, 0.1f, true, 0.5f);
 	}
 }
 
@@ -148,6 +150,44 @@ void UChukHeldItemComponent::DestroyAllHeldActors()
 	}
 	HeldActorCache.Empty();
 	HeldActor = nullptr;
+}
+
+void UChukHeldItemComponent::UpdateLanternLight()
+{
+	AActor* Owner = GetOwner();
+	if (!Owner || !Inventory || !bDimLanternLight || LanternActorNameKeyword.IsEmpty()) return;
+
+	// 등불 빛 찾기: 등불 액터 안의 라이트 + 캐릭터에 붙은 라이트 중 이름에 키워드가 있는 것
+	TArray<ULightComponent*> Lights;
+	TArray<AActor*> Attached;
+	Owner->GetAttachedActors(Attached, true, true);
+	if (HeldActor) Attached.AddUnique(HeldActor);
+	for (AActor* Actor : Attached)
+	{
+		if (!IsValid(Actor) || !Actor->GetClass()->GetName().Contains(LanternActorNameKeyword)) continue;
+		TArray<ULightComponent*> Found;
+		Actor->GetComponents<ULightComponent>(Found);
+		Lights.Append(Found);
+	}
+	TArray<ULightComponent*> OwnLights;
+	Owner->GetComponents<ULightComponent>(OwnLights);
+	for (ULightComponent* Light : OwnLights)
+	{
+		if (Light && Light->GetName().Contains(LanternActorNameKeyword)) Lights.AddUnique(Light);
+	}
+
+	const float Ratio = Inventory->GetLanternIntensity01();
+	const float Brightness = Ratio <= 0.f ? 0.f : FMath::Lerp(LanternMinBrightness, 1.f, Ratio);
+	for (ULightComponent* Light : Lights)
+	{
+		if (!Light) continue;
+		if (!LanternBaseIntensity.Contains(Light))
+		{
+			LanternBaseIntensity.Add(Light, Light->Intensity);
+			UE_LOG(LogTemp, Log, TEXT("[ChukHeldItem] 등불 빛 찾음: %s / %s (밝기 %.1f)"), *GetNameSafe(Light->GetOwner()), *Light->GetName(), Light->Intensity);
+		}
+		Light->SetIntensity(LanternBaseIntensity[Light] * Brightness);
+	}
 }
 
 void UChukHeldItemComponent::RefreshLanternVisibility()

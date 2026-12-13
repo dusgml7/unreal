@@ -315,6 +315,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	bool bTitleRightAfterEndingCutscene = true;
 
+	// 끄면(기본) 시간 초과(아침) 컷신(처형 엔딩)이 끝난 뒤 검은 화면 위에 게임 오버 창(Morning Message + 다시 시작)이 뜸
+	// 켜면 창 없이 시작 화면(Title Level)으로 감
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
+	bool bTitleAfterMorningCutscene = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Debug")
 	bool bShowDebugText = false;
 
@@ -429,6 +434,13 @@ private:
 
 	UFUNCTION()
 	void HandleEndingCutsceneFinished();
+
+	UFUNCTION()
+	void HandleMorningCutsceneFinished();
+
+	// HUD 숨기고 화면을 검게 한 뒤 RestartGame
+	void FadeOutThenRestart();
+	bool bOpenTitleOnRestart = false;
 
 	UFUNCTION()
 	void HandleIntroCutsceneFinished();
