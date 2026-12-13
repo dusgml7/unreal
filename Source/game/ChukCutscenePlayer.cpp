@@ -60,6 +60,19 @@ void AChukCutscenePlayer::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// 다시 시작한 판이면 컷신 없이 바로 끝난 상태로 (밤 조명·왕 숨기기·아이템 지급은 그대로)
+	const FURL& Url = GetWorld()->URL;
+	if (bPlayOnBeginPlay && bSkipOnRestart && (Url.HasOption(TEXT("ChukRestart")) || Url.HasOption(TEXT("ChukLoadSave"))))
+	{
+		UE_LOG(LogTemp, Log, TEXT("[ChukCutscene] 다시 시작이라 컷신 건너뜀"));
+		if (bNightAfterCutscene)
+		{
+			SetNightLighting(true);
+		}
+		HandleSequenceFinished();
+		return;
+	}
+
 	if (bPlayOnBeginPlay)
 	{
 		if (StartDelay > 0.f)

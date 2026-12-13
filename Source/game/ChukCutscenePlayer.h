@@ -113,6 +113,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene", meta = (ClampMin = "0"))
 	float StartDelay = 0.2f;
 
+	/** 켜면 게임 오버 뒤 "다시 시작"·세이브에서 다시 시작할 때는 컷신을 보여 주지 않고 바로 끝난 상태(밤)로 시작한다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene")
+	bool bSkipOnRestart = true;
+
 	/** 건너뛰기 허용 */
 	// TODO(기획 확인): 컷신 건너뛰기 허용 여부와 키
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene")
@@ -166,7 +170,7 @@ public:
 
 	// TODO(기획 확인): 밤 화면 밝기 (지금 값은 임시)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene|Night", meta = (EditCondition = "bLockNightExposure"))
-	float NightExposureEV100 = 0.f;
+	float NightExposureEV100 = -0.5f;
 
 	/** 지금 밤 조명인지 */
 	UFUNCTION(BlueprintPure, Category = "Chuk|Cutscene|Night")

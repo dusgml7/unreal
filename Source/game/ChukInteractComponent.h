@@ -1,10 +1,11 @@
-// 축영(逐影) - 플레이어 상호작용 컴포넌트
+﻿// 축영(逐影) - 플레이어 상호작용 컴포넌트
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Engine/EngineTypes.h"
+#include "InputCoreTypes.h"
 #include "ChukInteractComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FChukInteractEvent, AActor*, TargetActor);
@@ -54,7 +55,31 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Interact")
 	AActor* GetInteractTarget() const;
 
+	/**
+	 * 켜면 아래 키를 C++ 에서도 직접 받아 Try Interact 를 부른다.
+	 * (게임이 느릴 때 E 를 짧게 톡 누르면 Enhanced Input 의 Pressed 트리거가 놓치는 문제 보완.
+	 *  블루프린트의 IA_Interact 와 같이 불려도 아래 Repeat Guard 시간 안의 두 번째 호출은 무시돼서 두 번 실행되지 않음)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Interact")
+	bool bBindInteractKey = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Interact", meta = (EditCondition = "bBindInteractKey"))
+	FKey InteractKey = EKeys::E;
+
+	/** 이 시간(초) 안에 Try Interact 가 또 불리면 무시 (키 한 번에 두 번 실행 방지) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Interact", meta = (ClampMin = "0"))
+	float RepeatGuardSeconds = 0.2f;
+
 	/** 바라보는 대상과 상호작용. 성공하면 true. 은신처에 숨어 있는 중이면 은신처에서 나온다 */
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Interact")
 	bool TryInteract();
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	void BindInteractKey();
+	void HandleInteractKey();
+	double LastInteractTime = -1000.0;
+	int32 BindTries = 0;
 };

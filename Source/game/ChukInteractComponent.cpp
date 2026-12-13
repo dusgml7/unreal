@@ -1,4 +1,4 @@
-// 축영(逐影) - 플레이어 상호작용 컴포넌트
+﻿// 축영(逐影) - 플레이어 상호작용 컴포넌트
 
 #include "ChukInteractComponent.h"
 
@@ -11,10 +11,49 @@
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "Components/InputComponent.h"
+#include "TimerManager.h"
 
 UChukInteractComponent::UChukInteractComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+}
+
+void UChukInteractComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (bBindInteractKey)
+	{
+		BindInteractKey();
+	}
+}
+
+void UChukInteractComponent::BindInteractKey()
+{
+	// 플레이어 컨트롤러가 붙을 때까지 잠깐 기다린다
+	APawn* Pawn = Cast<APawn>(GetOwner());
+	APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (!PC || !PC->InputComponent)
+	{
+		if (++BindTries < 100 && GetWorld())
+		{
+			GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UChukInteractComponent::BindInteractKey));
+		}
+		return;
+	}
+	PC->InputComponent->BindKey(InteractKey, IE_Pressed, this, &UChukInteractComponent::HandleInteractKey);
+}
+
+void UChukInteractComponent::HandleInteractKey()
+{
+	// 컷신 중처럼 캐릭터 입력이 막혀 있으면 무시
+	APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn || !Pawn->InputEnabled())
+	{
+		return;
+	}
+	TryInteract();
 }
 
 AActor* UChukInteractComponent::GetInteractTarget() const
@@ -79,6 +118,17 @@ AActor* UChukInteractComponent::GetInteractTarget() const
 
 bool UChukInteractComponent::TryInteract()
 {
+	// 키 한 번에 블루프린트(IA_Interact)와 C++ 키 둘 다 불러도 한 번만 실행
+	if (UWorld* World = GetWorld())
+	{
+		const double Now = World->GetRealTimeSeconds();
+		if (Now - LastInteractTime < RepeatGuardSeconds)
+		{
+			return false;
+		}
+		LastInteractTime = Now;
+	}
+
 	// 숨어 있는 중이면 바라보는 곳과 상관없이 은신처에서 나온다
 	if (UChukHideComponent* Hide = GetOwner() ? GetOwner()->FindComponentByClass<UChukHideComponent>() : nullptr)
 	{

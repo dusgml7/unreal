@@ -57,7 +57,7 @@ private:
  * ■ 사용법
  *   1. 레벨에 "Chuk Swing Door Area" 를 놓고, 주황 상자가 대상 건물을 덮도록 크기를 맞춘다.
  *   2. Mesh Keywords 에 열고 싶은 모형 이름(예: SM_GNGS_WindowA)을 넣는다.
- *   3. 나란히 붙은 두 짝은 양쪽으로 갈라져 같이 열린다. Slide Open 이 켜져 있으면 옆으로 밀려 열리고(미닫이),
+ *   3. 나란히 붙은 두 짝은 양쪽으로 갈라져 같이 열린다. 4짝이 나란하면 가운데 두 짝만 열린다(Only Center Pair In Row). Slide Open 이 켜져 있으면 옆으로 밀려 열리고(미닫이),
  *      꺼져 있으면 상자 가운데(건물 안쪽) 방향으로 돌아 열린다(여닫이).
  */
 UCLASS(Blueprintable)
@@ -75,6 +75,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Door")
 	TArray<FString> MeshKeywords = { TEXT("SM_GNGS_WindowA") };
 
+	/**
+	 * 켜면 문짝이 3짝 이상 나란히 붙은 줄에서는 가운데 두 짝(손잡이 달린 문)만 양쪽으로 열리고,
+	 * 나머지 바깥 짝은 그대로 벽처럼 둔다. 끄면 옆 짝끼리 둘씩 묶어 전부 열린다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Door")
+	bool bOnlyCenterPairInRow = true;
+
 	/** 열리는 각도 */
 	// TODO(기획 확인): 창살문 열리는 각도·시간
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Door", meta = (ClampMin = "10", ClampMax = "180"))
@@ -89,7 +96,7 @@ public:
 	 * 끄면 돌쩌귀를 축으로 돌아 열린다 (여닫이)
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Door")
-	bool bSlideOpen = true;
+	bool bSlideOpen = false;
 
 	/** 미닫이일 때 문짝 너비의 몇 배만큼 밀리는지 (1 = 문짝 너비만큼 다 밀림) */
 	// TODO(기획 확인): 미닫이로 얼마나 밀려 열릴지

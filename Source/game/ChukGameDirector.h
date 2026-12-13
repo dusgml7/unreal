@@ -202,6 +202,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Debug")
 	bool bShowDebugText = false;
 
+	/**
+	 * [테스트용] 켜면 게임 시작 1초 뒤 밤이 바로 시작되고, 처음 유물 3개를 자동으로 주운 상태가 된다.
+	 * 마지막 유물 찾기 → 최종 추격 → 태우기 → 엔딩만 빠르게 확인할 때 쓴다. 다 쓰면 꼭 끈다!
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Debug")
+	bool bTestStartAtFinalRelic = false;
+
 	// ===================== 이벤트 =====================
 
 	UPROPERTY(BlueprintAssignable, Category = "Chuk|Events")
@@ -307,4 +314,10 @@ private:
 
 	UFUNCTION()
 	void HandleSanityDepleted();
+
+private:
+	/** 테스트: 처음 유물 자동 줍기 (0.5초마다 한 번씩 열기/줍기) */
+	void TestCollectStep();
+	FTimerHandle TestRelicTimer;
+	int32 TestSteps = 0;
 };

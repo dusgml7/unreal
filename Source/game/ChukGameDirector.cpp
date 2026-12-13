@@ -11,6 +11,7 @@
 #include "ChukSisterBase.h"
 #include "ChukSisterSpawnPoint.h"
 #include "ChukWaterPuddle.h"
+#include "RelicSpotComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -117,6 +118,47 @@ void AChukGameDirector::BeginPlay()
 
 	// 플레이어 컴포넌트가 준비된 뒤에 게이지 이벤트 연결
 	World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &AChukGameDirector::BindPlayer));
+
+	// [테스트] 마지막 유물 찾기부터 시작
+	if (bTestStartAtFinalRelic && !bLoadingSave)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ChukGameDirector] 테스트: 마지막 유물 찾기부터 시작 (Test Start At Final Relic 켜져 있음)"));
+		FTimerHandle StartHandle;
+		World->GetTimerManager().SetTimer(StartHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			StartNight();
+			TestSteps = 0;
+			GetWorldTimerManager().SetTimer(TestRelicTimer, this, &AChukGameDirector::TestCollectStep, 0.5f, true);
+		}), 1.f, false);
+	}
+}
+
+void AChukGameDirector::TestCollectStep()
+{
+	// 마지막 유물이 아닌, 유물이 든 곳을 찾아 열고(첫 번째) 줍는다(두 번째)
+	URelicSpotComponent* Target = nullptr;
+	for (TActorIterator<AActor> It(GetWorld()); It && !Target; ++It)
+	{
+		TArray<URelicSpotComponent*> Spots;
+		It->GetComponents<URelicSpotComponent>(Spots);
+		for (URelicSpotComponent* Spot : Spots)
+		{
+			if (Spot->bHasRelic && !Spot->bAssignedAsFinal)
+			{
+				Target = Spot;
+				break;
+			}
+		}
+	}
+	if (!Target || ++TestSteps > 30)
+	{
+		GetWorldTimerManager().ClearTimer(TestRelicTimer);
+		const UChukRelicSubsystem* Relics = GetWorld()->GetSubsystem<UChukRelicSubsystem>();
+		UE_LOG(LogTemp, Warning, TEXT("[ChukGameDirector] 테스트: 처음 유물 자동 줍기 끝 (찾은 유물 %d 개). 이제 마지막 유물을 찾으면 됨"),
+			Relics ? Relics->GetFoundCount() : -1);
+		return;
+	}
+	Target->OnInteracted();
 }
 
 void AChukGameDirector::BindPlayer()
@@ -555,5 +597,5 @@ void AChukGameDirector::RestartGame()
 		Save->DeleteSavePoint();
 	}
 	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
-	UGameplayStatics::OpenLevel(this, FName(*LevelName), true);
+	UGameplayStatics::OpenLevel(this, FName(*LevelName), true, TEXT("ChukRestart")); // 다시 시작 표시 → 첫 컷신 건너뜀
 }

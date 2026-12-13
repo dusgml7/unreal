@@ -121,9 +121,9 @@ public:
 	float ChaseSpeed = 400.f;
 
 	/** 발견 범위 (cm). 자매 주위 원형. 이 안에 숨지 않은 플레이어가 들어오면 추격 시작 */
-	// TODO(기획 확인): 발견 범위 (기획 요청으로 10m → 6m 로 줄임)
+	// TODO(기획 확인): 발견 범위 (기획 요청으로 10m → 6m → 4m 로 줄임)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Sister|AI", meta = (ClampMin = "0"))
-	float DetectRadius = 600.f;
+	float DetectRadius = 400.f;
 
 	/** 추격 중 플레이어가 이 거리(cm)보다 멀어지면 추격 중단 */
 	// TODO(기획 확인): 추격 중단 거리 (임시 20m)

@@ -148,6 +148,8 @@ void AChukSwingDoorArea::BeginPlay()
 	// 2) 짝 찾기 (같은 벽에서 옆에 붙은 문짝끼리, 가까운 것부터)
 	TArray<int32> Partner;
 	Partner.Init(INDEX_NONE, Panels.Num());
+	TArray<bool> Skip; // 열지 않고 그대로 둘 문짝
+	Skip.Init(false, Panels.Num());
 	{
 		struct FCand { int32 A; int32 B; float Dist; };
 		TArray<FCand> Cands;
@@ -168,6 +170,69 @@ void AChukSwingDoorArea::BeginPlay()
 				}
 			}
 		}
+		// 가운데 두 짝만: 옆으로 붙은 문짝끼리 한 줄로 묶어, 3짝 이상이면 가운데 두 짝만 짝짓고 나머지는 건너뜀
+		if (bOnlyCenterPairInRow)
+		{
+			TArray<int32> Group;
+			Group.Init(INDEX_NONE, Panels.Num());
+			int32 NumGroups = 0;
+			for (int32 Start = 0; Start < Panels.Num(); ++Start)
+			{
+				if (Group[Start] != INDEX_NONE)
+				{
+					continue;
+				}
+				TArray<int32> Stack = { Start };
+				Group[Start] = NumGroups;
+				while (Stack.Num() > 0)
+				{
+					const int32 Cur = Stack.Pop();
+					for (const FCand& C : Cands)
+					{
+						const int32 Other = C.A == Cur ? C.B : (C.B == Cur ? C.A : INDEX_NONE);
+						if (Other != INDEX_NONE && Group[Other] == INDEX_NONE)
+						{
+							Group[Other] = NumGroups;
+							Stack.Add(Other);
+						}
+					}
+				}
+				++NumGroups;
+			}
+			for (int32 G = 0; G < NumGroups; ++G)
+			{
+				TArray<int32> Row;
+				for (int32 i = 0; i < Panels.Num(); ++i)
+				{
+					if (Group[i] == G)
+					{
+						Row.Add(i);
+					}
+				}
+				if (Row.Num() < 3)
+				{
+					continue;
+				}
+				const FVector Axis = Panels[Row[0]].Axis;
+				Row.Sort([&Panels, &Axis](int32 L, int32 R) { return FVector::DotProduct(Panels[L].Center, Axis) < FVector::DotProduct(Panels[R].Center, Axis); });
+				const int32 Mid = Row.Num() / 2;
+				for (int32 k = 0; k < Row.Num(); ++k)
+				{
+					Skip[Row[k]] = true;
+				}
+				if (Row.Num() % 2 == 0)
+				{
+					Skip[Row[Mid - 1]] = Skip[Row[Mid]] = false;
+					Partner[Row[Mid - 1]] = Row[Mid];
+					Partner[Row[Mid]] = Row[Mid - 1];
+				}
+				else
+				{
+					Skip[Row[Mid]] = false; // 홀수면 가운데 한 짝만
+				}
+			}
+			Cands.RemoveAll([&Skip, &Partner](const FCand& C) { return Skip[C.A] || Skip[C.B] || Partner[C.A] != INDEX_NONE || Partner[C.B] != INDEX_NONE; });
+		}
 		Cands.Sort([](const FCand& L, const FCand& R) { return L.Dist < R.Dist; });
 		for (const FCand& C : Cands)
 		{
@@ -185,6 +250,10 @@ void AChukSwingDoorArea::BeginPlay()
 	Spawned.Init(nullptr, Panels.Num());
 	for (int32 i = 0; i < Panels.Num(); ++i)
 	{
+		if (Skip[i])
+		{
+			continue;
+		}
 		const FPanelInfo& P = Panels[i];
 		// 짝이 있으면 짝 반대쪽(바깥) 끝이 돌쩌귀, 없으면 - 쪽 끝
 		float Side = -1.f;
@@ -235,7 +304,12 @@ void AChukSwingDoorArea::BeginPlay()
 			Spawned[i]->Linked.Add(Spawned[Partner[i]]);
 		}
 	}
-	UE_LOG(LogTemp, Log, TEXT("[ChukSwingDoorArea] %s: 문 %d 개를 여닫을 수 있게 만듦"), *GetName(), Panels.Num());
+	int32 NumSkipped = 0;
+	for (bool b : Skip)
+	{
+		NumSkipped += b ? 1 : 0;
+	}
+	UE_LOG(LogTemp, Log, TEXT("[ChukSwingDoorArea] %s: 문 %d 개를 여닫을 수 있게 만듦 (가운데가 아니라 그대로 둔 문짝 %d 개)"), *GetName(), Panels.Num() - NumSkipped, NumSkipped);
 
 	if (bClearWallsAtDoors)
 	{
