@@ -164,21 +164,8 @@ void AChukCutscenePlayer::PlayCutscene()
 	if (SubtitleWidget)
 	{
 		SubtitleWidget->AddToViewport(50);
-		// 글씨체: 폰트 페이스만 넣었으면 실행 중에 폰트를 만들어 씀
-		UObject* FontObj = SubtitleFont;
-		if (UFontFace* Face = Cast<UFontFace>(SubtitleFont))
-		{
-			if (!RuntimeFont)
-			{
-				RuntimeFont = NewObject<UFont>(this);
-				RuntimeFont->FontCacheType = EFontCacheType::Runtime;
-				FTypefaceEntry& Entry = RuntimeFont->CompositeFont.DefaultTypeface.Fonts.AddDefaulted_GetRef();
-				Entry.Name = TEXT("Regular");
-				Entry.Font = FFontData(Face);
-			}
-			FontObj = RuntimeFont;
-		}
-		if (Cast<UFont>(FontObj)) SubtitleWidget->ApplyFont(FSlateFontInfo(FontObj, SpeakerFontSize), FSlateFontInfo(FontObj, SubtitleFontSize), FSlateFontInfo(FontObj, HintFontSize));
+		UFont* FontObj = GetSubtitleFontObject();
+		if (FontObj) SubtitleWidget->ApplyFont(FSlateFontInfo(FontObj, SpeakerFontSize), FSlateFontInfo(FontObj, SubtitleFontSize), FSlateFontInfo(FontObj, HintFontSize));
 		SubtitleWidget->SetLine(FText::GetEmpty(), FText::GetEmpty());
 		FText Hint = bSkippable ? SkipHintText : FText::GetEmpty();
 		if (bClickToAdvance) Hint = Hint.IsEmpty() ? AdvanceHintText : FText::Format(NSLOCTEXT("Chuk", "CutsceneHints", "{0}    {1}"), AdvanceHintText, Hint);
@@ -190,6 +177,34 @@ void AChukCutscenePlayer::PlayCutscene()
 	if (!bLinesDone) ShowLine(0);
 	OnCutsceneStarted.Broadcast();
 	UE_LOG(LogTemp, Log, TEXT("[ChukCutscene] 컷신 시작: %s"), *GetNameSafe(Sequence));
+}
+
+UFont* AChukCutscenePlayer::GetSubtitleFontObject()
+{
+	if (UFont* Font = Cast<UFont>(SubtitleFont)) return Font;
+	UFontFace* Face = Cast<UFontFace>(SubtitleFont);
+	if (!Face) return nullptr;
+	// 폰트 페이스만 넣었으면 실행 중에 폰트를 만들어 씀
+	if (!RuntimeFont)
+	{
+		RuntimeFont = NewObject<UFont>(this);
+		RuntimeFont->FontCacheType = EFontCacheType::Runtime;
+		FTypefaceEntry& Entry = RuntimeFont->CompositeFont.DefaultTypeface.Fonts.AddDefaulted_GetRef();
+		Entry.Name = TEXT("Regular");
+		Entry.Font = FFontData(Face);
+	}
+	return RuntimeFont;
+}
+
+UFont* AChukCutscenePlayer::FindGameFont(const UObject* WorldContext)
+{
+	UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
+	if (!World) return nullptr;
+	for (TActorIterator<AChukCutscenePlayer> It(World); It; ++It)
+	{
+		if (UFont* Font = It->GetSubtitleFontObject()) return Font;
+	}
+	return nullptr;
 }
 
 void AChukCutscenePlayer::SkipCutscene()

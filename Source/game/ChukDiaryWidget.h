@@ -31,6 +31,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Chuk|Diary", meta = (BindWidgetOptional))
 	TObjectPtr<UButton> CloseButton;
 
+	// 일기 글씨체 (폰트 에셋). 비우면 컷신 대사 글씨체(덕온공주체)를 같이 씀. 글씨 크기는 위젯에 정한 크기 그대로
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Diary")
+	TObjectPtr<class UFont> DiaryFont;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Diary")
 	TArray<FKey> CloseKeys = { EKeys::E, EKeys::Escape, EKeys::Tab };
 
@@ -57,6 +61,7 @@ protected:
 
 private:
 	FName CurrentDiaryId;
+	void ApplyDiaryFont();
 
 	UFUNCTION()
 	void HandleCloseClicked();

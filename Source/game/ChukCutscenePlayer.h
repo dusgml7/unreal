@@ -10,6 +10,7 @@ class ULevelSequencePlayer;
 class ALevelSequenceActor;
 class USoundBase;
 class UTextBlock;
+class UFont;
 
 USTRUCT(BlueprintType)
 struct FChukCutsceneLine
@@ -126,6 +127,13 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene|Subtitle", meta = (ClampMin = "8"))
 	int32 HintFontSize = 16;
+
+	// 대사 글씨체를 폰트로 돌려줌 (폰트 페이스면 실행 중에 폰트로 만듦). 일기 화면도 이 글씨체를 같이 씀
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Cutscene|Subtitle")
+	UFont* GetSubtitleFontObject();
+
+	// 레벨에 있는 컷신 액터 중 글씨체가 지정된 첫 번째의 글씨체
+	static UFont* FindGameFont(const UObject* WorldContext);
 
 	// 대사를 다음 줄로 넘김 (좌클릭 모드). 블루프린트에서 버튼 등에 연결해도 됨
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Cutscene")

@@ -18,6 +18,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chuk|Pickup")
 	TObjectPtr<UBoxComponent> Box;
 
+	// 켜면 상자 안 소품(촛대 등)을 줍기 아이템으로 바꿈. 촛대는 등잔이 아니라서 기본은 꺼 둠 (등잔 = item_oillamp, 아이템 랜덤 생성)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Pickup")
+	bool bConvertProps = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Pickup")
 	TArray<FString> PropClassKeywords = { TEXT("BP_Candlestick") };
 

@@ -387,11 +387,16 @@ void UChukHUDWidget::UpdateHideStatus()
 		}
 		else if (const AChukItemPickup* Pickup = Cast<AChukItemPickup>(Target))
 		{
+			// 아이템 이름이 없는 줍기 물건은 안내하지 않음
+			if (Pickup->ItemId.IsNone()) Target = nullptr;
+			else
+			{
 			FChukItemData Data;
 			const UChukInventoryComponent* Inventory = BoundInventory.Get();
 			const FText Name = (Inventory && Inventory->GetItemData(Pickup->ItemId, Data) && !Data.DisplayName.IsEmpty())
 				? Data.DisplayName : FText::FromName(Pickup->ItemId);
 			Text = FText::Format(PickupPromptFormat, Name);
+			}
 		}
 		else if (Target) Text = InteractPromptText;
 	}

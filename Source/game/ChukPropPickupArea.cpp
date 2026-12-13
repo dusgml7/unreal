@@ -23,6 +23,7 @@ AChukPropPickupArea::AChukPropPickupArea()
 void AChukPropPickupArea::BeginPlay()
 {
 	Super::BeginPlay();
+	if (!bConvertProps) return;
 	if (!PickupClass)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[ChukPropPickupArea] %s: Pickup Class 가 비어 있습니다"), *GetName());
