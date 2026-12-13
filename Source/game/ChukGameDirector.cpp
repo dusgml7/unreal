@@ -67,7 +67,19 @@ void AChukGameDirector::BeginPlay()
 
 	BgmAudio->OnAudioFinished.AddUniqueDynamic(this, &AChukGameDirector::HandleBgmFinished);
 
+	// 엔진은 모든 액터의 BeginPlay를 다 부른 "뒤에" 게임 시작 표시를 함.
+	// 그 전에(여기서) 레벨 로딩을 기다리면, 그때 들어온 레벨(궐내각사 등 레벨 인스턴스)의 액터는 BeginPlay를 못 받아서
+	// 아이템 생성기·유물 관리자가 동작하지 않음 (시작 화면에서 맵을 열었을 때 생기던 문제).
+	// 그래서 게임 시작 표시가 끝난 다음 프레임에 나머지를 처리함
 	UWorld* World = GetWorld();
+	if (World->GetBegunPlay()) FinishBeginPlay();
+	else World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &AChukGameDirector::FinishBeginPlay));
+}
+
+void AChukGameDirector::FinishBeginPlay()
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
 
 	if (GEngine) GEngine->BlockTillLevelStreamingCompleted(World);
 	if (!World->URL.HasOption(TEXT("ChukLoadSave")))

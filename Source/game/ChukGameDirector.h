@@ -384,6 +384,9 @@ private:
 	float PickApproachInterval();
 	bool bNextAttackIsPuddle = true;
 
+	// 게임 시작 처리의 나머지 (레벨이 다 들어온 뒤)
+	void FinishBeginPlay();
+
 	// 죽음 연출
 	bool PlayDeathScene();
 	void ClearDeathScene();
