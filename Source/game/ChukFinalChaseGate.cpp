@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
+#include "ChukInteractable.h"
 #include "Kismet/GameplayStatics.h"
 #include "Navigation/NavLinkProxy.h"
 #include "NavigationSystem.h"
@@ -124,7 +125,40 @@ void AChukFinalChaseGate::OpenGate()
 		UE_LOG(LogTemp, Log, TEXT("[ChukFinalChaseGate] 문짝 열기: %s"), *Actor->GetActorNameOrLabel());
 	}
 
-	if (Leaves.Num() == 0)
+	// 통로를 덮는 문틀 조각은 지나갈 수 있게
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+	{
+		AStaticMeshActor* Actor = *It;
+		UStaticMeshComponent* Comp = Actor ? Actor->GetStaticMeshComponent() : nullptr;
+		if (!Comp || FVector::Dist2D(Actor->GetActorLocation(), Center) > SearchRadius) continue;
+		FString Names = Actor->GetName() + TEXT(" ") + GetNameSafe(Comp->GetStaticMesh());
+#if WITH_EDITOR
+		Names += TEXT(" ") + Actor->GetActorLabel();
+#endif
+		bool bMatch = false;
+		for (const FString& Keyword : PassThroughFrameKeywords) bMatch |= !Keyword.IsEmpty() && Names.Contains(Keyword);
+		if (!bMatch || !Comp->Bounds.GetBox().ExpandBy(10.f).IsInsideXY(Center)) continue;
+		Comp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		UE_LOG(LogTemp, Log, TEXT("[ChukFinalChaseGate] 통로를 막던 문틀 통과: %s"), *Actor->GetActorNameOrLabel());
+	}
+
+	int32 InteractDoorCount = 0;
+	if (bOpenInteractDoors)
+	{
+		APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			AActor* Actor = *It;
+			if (!Actor || Actor->IsA<AStaticMeshActor>() || Actor == this) continue;
+			if (!Actor->GetClass()->ImplementsInterface(UChukInteractable::StaticClass())) continue;
+			if (FVector::Dist2D(Actor->GetActorLocation(), Center) > SearchRadius || !IsDoorLeaf(Actor)) continue;
+			IChukInteractable::Execute_Interact(Actor, Player);
+			++InteractDoorCount;
+			UE_LOG(LogTemp, Log, TEXT("[ChukFinalChaseGate] E키 문 열기: %s"), *Actor->GetActorNameOrLabel());
+		}
+	}
+
+	if (Leaves.Num() == 0 && InteractDoorCount == 0)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[ChukFinalChaseGate] %s 근처(%.0fcm)에 열 문짝이 없습니다. 위치·Search Radius 를 확인하세요."),
 			*GetActorNameOrLabel(), SearchRadius);
