@@ -941,6 +941,13 @@ void AChukGameDirector::RestartGame()
 	}
 
 	if (Save) Save->DeleteSavePoint();
+
+	// 게임을 끝까지 깼으면 시작 화면으로
+	if (bVictory && !TitleLevel.IsNull())
+	{
+		UGameplayStatics::OpenLevelBySoftObjectPtr(this, TitleLevel, true);
+		return;
+	}
 	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
 	UGameplayStatics::OpenLevel(this, FName(*LevelName), true, TEXT("ChukRestart"));
 }

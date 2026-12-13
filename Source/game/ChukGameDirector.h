@@ -305,6 +305,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	FText EndingButtonText = INVTEXT("처음으로");
 
+	// 유물을 다 태워 게임을 끝낸 뒤 "처음으로" 버튼을 누르면 이 맵(시작 화면, 예: L_Title)으로 이동
+	// 비워 두면 예전처럼 지금 맵을 처음부터 다시 시작
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
+	TSoftObjectPtr<UWorld> TitleLevel;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Debug")
 	bool bShowDebugText = false;
 
