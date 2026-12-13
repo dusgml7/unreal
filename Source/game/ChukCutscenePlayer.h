@@ -199,6 +199,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene")
 	TArray<TObjectPtr<AActor>> HideActorsOnFinish;
 
+	// 컷신이 시작될 때 다시 보이게 할 액터 (예: 첫 컷신 뒤에 숨겨 둔 왕을 엔딩 컷신에서 다시 보이게)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene")
+	TArray<TObjectPtr<AActor>> ShowActorsOnStart;
+
+	// 켜면 컷신이 시작될 때 다른 컷신이 바꿔 둔 밤 조명을 원래(낮)대로 돌림. 엔딩 컷신에 씀
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene|Night")
+	bool bRestoreDayLightingOnStart = false;
+
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Cutscene")
 	void PlayCutscene();
 

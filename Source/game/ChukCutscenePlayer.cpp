@@ -158,6 +158,18 @@ void AChukCutscenePlayer::PlayCutscene()
 
 	SetPlayerLocked(true);
 
+	for (AActor* Actor : ShowActorsOnStart)
+	{
+		if (Actor) Actor->SetActorHiddenInGame(false);
+	}
+	if (bRestoreDayLightingOnStart)
+	{
+		for (TActorIterator<AChukCutscenePlayer> It(GetWorld()); It; ++It)
+		{
+			It->SetNightLighting(false);
+		}
+	}
+
 	if (Lines.Num() > 0)
 	{
 		const TSubclassOf<UChukCutsceneWidget> WidgetClass = SubtitleWidgetClass ? SubtitleWidgetClass : TSubclassOf<UChukCutsceneWidget>(UChukCutsceneWidget::StaticClass());
