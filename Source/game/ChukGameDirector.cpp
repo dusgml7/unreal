@@ -913,6 +913,25 @@ void AChukGameDirector::ShowEndingScreen()
 
 void AChukGameDirector::HandleEndingCutsceneFinished()
 {
+	if (bTitleRightAfterEndingCutscene && !TitleLevel.IsNull())
+	{
+		// 어두워지는 동안 게이지·인벤토리 화면이 다시 보이지 않게
+		TArray<UUserWidget*> HUDs;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, HUDs, UChukHUDWidget::StaticClass(), false);
+		for (UUserWidget* HUD : HUDs) HUD->SetVisibility(ESlateVisibility::Collapsed);
+
+		// 컷신이 이미 화면을 검게 만들었으면(Fade Out At End Seconds) 바로 시작 화면으로
+		APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+		const bool bAlreadyBlack = PC && PC->PlayerCameraManager && PC->PlayerCameraManager->FadeAmount >= 0.99f;
+		if (EndingFadeSeconds > 0.f && !bAlreadyBlack)
+		{
+			if (PC && PC->PlayerCameraManager) PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, EndingFadeSeconds, FLinearColor::Black, false, true);
+			GetWorldTimerManager().SetTimer(EndingFadeTimer, this, &AChukGameDirector::RestartGame, EndingFadeSeconds, false);
+			return;
+		}
+		RestartGame();
+		return;
+	}
 	ShowEndScreen(EndingTitle, EndingMessage, EndingButtonText);
 }
 

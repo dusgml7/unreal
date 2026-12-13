@@ -310,6 +310,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	TSoftObjectPtr<UWorld> TitleLevel;
 
+	// 켜면 엔딩 컷신이 끝난 뒤 "탈출 성공" 창 없이 화면이 어두워지고 바로 시작 화면(Title Level)으로 감
+	// 어두워지는 시간은 Ending Fade Seconds
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
+	bool bTitleRightAfterEndingCutscene = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Debug")
 	bool bShowDebugText = false;
 

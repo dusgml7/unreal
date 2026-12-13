@@ -207,6 +207,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene|Night")
 	bool bRestoreDayLightingOnStart = false;
 
+	// 0보다 크면 마지막 대사 뒤 시퀀스가 끝나기 이 시간(초) 전부터 화면을 검게 어둡게 함 (엔딩 컷신용)
+	// 컷신이 끝난 뒤에도 검은 화면이 유지됨
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Cutscene", meta = (ClampMin = "0"))
+	float FadeOutAtEndSeconds = 0.f;
+
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Cutscene")
 	void PlayCutscene();
 
@@ -244,6 +249,7 @@ private:
 	TSet<int32> PlayedVoices;
 	float HoldTime = -1.f;
 	bool bLinesDone = false;
+	bool bEndFadeStarted = false;
 	UPROPERTY()
 	TObjectPtr<class UFont> RuntimeFont;
 	void ShowLine(int32 Index);

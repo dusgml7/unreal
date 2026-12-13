@@ -147,6 +147,7 @@ void AChukCutscenePlayer::PlayCutscene()
 	}
 
 	bPlaying = true;
+	bEndFadeStarted = false;
 	Elapsed = 0.f;
 	CurrentLine = INDEX_NONE;
 	HoldTime = -1.f;
@@ -319,6 +320,17 @@ void AChukCutscenePlayer::Tick(float DeltaSeconds)
 		else if (!bLinesDone && SequencePlayer && SequencePlayer->IsPlaying() && GetSequenceTime() >= FMath::Min(HoldTime, GetSequenceLength() - 0.05f)) SequencePlayer->Pause();
 		else if (bLinesDone && SequencePlayer && SequencePlayer->IsPaused()) HandleSequenceFinished();
 		if (bHideHUD) HideVisibleWidgets();
+
+		if (FadeOutAtEndSeconds > 0.f && !bEndFadeStarted && bLinesDone && SequencePlayer)
+		{
+			const float Remaining = GetSequenceLength() - GetSequenceTime();
+			if (Remaining <= FadeOutAtEndSeconds)
+			{
+				bEndFadeStarted = true;
+				APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+				if (PC && PC->PlayerCameraManager) PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, FMath::Max(Remaining, 0.1f), FLinearColor::Black, false, true);
+			}
+		}
 	}
 }
 
