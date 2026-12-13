@@ -1,5 +1,3 @@
-// 축영(逐影) - 게임 오버 / 엔딩 화면
-
 #include "ChukGameOverWidget.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -25,11 +23,7 @@ namespace
 
 TSharedRef<SWidget> UChukGameOverWidget::RebuildWidget()
 {
-	// 위젯 BP 로 디자인하지 않았으면 기본 화면을 만든다
-	if (WidgetTree && !WidgetTree->RootWidget)
-	{
-		BuildDefaultLayout();
-	}
+	if (WidgetTree && !WidgetTree->RootWidget) BuildDefaultLayout();
 	return Super::RebuildWidget();
 }
 
@@ -65,10 +59,7 @@ void UChukGameOverWidget::BuildDefaultLayout()
 void UChukGameOverWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	if (btn_restart)
-	{
-		btn_restart->OnClicked.AddUniqueDynamic(this, &UChukGameOverWidget::HandleRestartClicked);
-	}
+	if (btn_restart) btn_restart->OnClicked.AddUniqueDynamic(this, &UChukGameOverWidget::HandleRestartClicked);
 	ApplyContent();
 }
 
@@ -83,18 +74,9 @@ void UChukGameOverWidget::SetContent(const FText& Title, const FText& Message, c
 
 void UChukGameOverWidget::ApplyContent()
 {
-	if (txt_title)
-	{
-		txt_title->SetText(PendingTitle);
-	}
-	if (txt_message)
-	{
-		txt_message->SetText(PendingMessage);
-	}
-	if (txt_button)
-	{
-		txt_button->SetText(PendingButton);
-	}
+	if (txt_title) txt_title->SetText(PendingTitle);
+	if (txt_message) txt_message->SetText(PendingMessage);
+	if (txt_button) txt_button->SetText(PendingButton);
 }
 
 void UChukGameOverWidget::HandleRestartClicked()

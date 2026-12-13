@@ -1,5 +1,3 @@
-// 축영(逐影) - 방해 공격: 물웅덩이
-
 #include "ChukWaterPuddle.h"
 
 #include "ChukGaugeComponent.h"
@@ -31,17 +29,8 @@ void AChukWaterPuddle::BeginPlay()
 
 void AChukWaterPuddle::HandleOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
-	if (!OtherActor || OtherActor != UGameplayStatics::GetPlayerPawn(this, 0))
-	{
-		return;
-	}
-	if (UChukGaugeComponent* Gauge = OtherActor->FindComponentByClass<UChukGaugeComponent>())
-	{
-		Gauge->BlockRunFor(SlowSeconds);
-	}
-	if (StepSound)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, StepSound, GetActorLocation());
-	}
+	if (!OtherActor || OtherActor != UGameplayStatics::GetPlayerPawn(this, 0)) return;
+	if (UChukGaugeComponent* Gauge = OtherActor->FindComponentByClass<UChukGaugeComponent>()) Gauge->BlockRunFor(SlowSeconds);
+	if (StepSound) UGameplayStatics::PlaySoundAtLocation(this, StepSound, GetActorLocation());
 	OnPlayerStepped(OtherActor);
 }

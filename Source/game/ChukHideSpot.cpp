@@ -1,5 +1,3 @@
-// 축영(逐影) - 은신처 액터
-
 #include "ChukHideSpot.h"
 
 #include "ChukHideComponent.h"
@@ -22,7 +20,6 @@ AChukHideSpot::AChukHideSpot()
 
 	SkeletalMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SkeletalMesh"));
 	SkeletalMesh->SetupAttachment(RootComponent);
-	// E 키 판정(Visibility 트레이스)에 걸리도록 충돌을 켠다 (Physics Asset 모양 사용)
 	SkeletalMesh->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
 
 	HidePoint = CreateDefaultSubobject<UArrowComponent>(TEXT("HidePoint"));
@@ -38,7 +35,6 @@ AChukHideSpot::AChukHideSpot()
 
 void AChukHideSpot::GetTypeDefaults(EChukHideSpotType Type, bool& bOutBlocksSight, bool& bOutBlocksSound)
 {
-	// 기획서 7번 표
 	// TODO(기획 확인): 병풍 뒤·장롱·마루 밑의 시야 차단 여부가 기획서에 없음 → 기본값 X(차단 안 함)
 	switch (Type)
 	{
@@ -53,10 +49,7 @@ void AChukHideSpot::GetTypeDefaults(EChukHideSpotType Type, bool& bOutBlocksSigh
 
 bool AChukHideSpot::BlocksSight() const
 {
-	if (bOverrideTypeDefaults)
-	{
-		return bCustomBlocksSight;
-	}
+	if (bOverrideTypeDefaults) return bCustomBlocksSight;
 	bool bSight, bSound;
 	GetTypeDefaults(HideSpotType, bSight, bSound);
 	return bSight;
@@ -64,10 +57,7 @@ bool AChukHideSpot::BlocksSight() const
 
 bool AChukHideSpot::BlocksSound() const
 {
-	if (bOverrideTypeDefaults)
-	{
-		return bCustomBlocksSound;
-	}
+	if (bOverrideTypeDefaults) return bCustomBlocksSound;
 	bool bSight, bSound;
 	GetTypeDefaults(HideSpotType, bSight, bSound);
 	return bSound;
@@ -86,45 +76,24 @@ FVector AChukHideSpot::GetExitLocation() const
 void AChukHideSpot::Interact_Implementation(AActor* InteractingActor)
 {
 	UChukHideComponent* Hide = InteractingActor ? InteractingActor->FindComponentByClass<UChukHideComponent>() : nullptr;
-	if (!Hide)
-	{
-		return;
-	}
+	if (!Hide) return;
 
-	if (Hide->GetCurrentHideSpot() == this)
-	{
-		Hide->ExitHideSpot();
-	}
-	else
-	{
-		Hide->EnterHideSpot(this);
-	}
+	if (Hide->GetCurrentHideSpot() == this) Hide->ExitHideSpot();
+	else Hide->EnterHideSpot(this);
 }
 
 void AChukHideSpot::NotifyPlayerEntered(AActor* Player)
 {
-	if (EnterAnimation && SkeletalMesh && SkeletalMesh->GetSkeletalMeshAsset())
-	{
-		SkeletalMesh->PlayAnimation(EnterAnimation, false); // 끝나면 마지막 자세로 멈춤
-	}
-	if (EnterSound)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, EnterSound, GetActorLocation());
-	}
+	if (EnterAnimation && SkeletalMesh && SkeletalMesh->GetSkeletalMeshAsset()) SkeletalMesh->PlayAnimation(EnterAnimation, false);
+	if (EnterSound) UGameplayStatics::PlaySoundAtLocation(this, EnterSound, GetActorLocation());
 	SetHiddenView(true);
 	OnPlayerEntered(Player);
 }
 
 void AChukHideSpot::NotifyPlayerExited(AActor* Player)
 {
-	if (ExitAnimation && SkeletalMesh && SkeletalMesh->GetSkeletalMeshAsset())
-	{
-		SkeletalMesh->PlayAnimation(ExitAnimation, false);
-	}
-	if (ExitSound)
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, ExitSound, GetActorLocation());
-	}
+	if (ExitAnimation && SkeletalMesh && SkeletalMesh->GetSkeletalMeshAsset()) SkeletalMesh->PlayAnimation(ExitAnimation, false);
+	if (ExitSound) UGameplayStatics::PlaySoundAtLocation(this, ExitSound, GetActorLocation());
 	SetHiddenView(false);
 	OnPlayerExited(Player);
 }
@@ -137,10 +106,7 @@ void AChukHideSpot::SetHiddenView(bool bHide)
 		{
 			TArray<UMeshComponent*> AllMeshes;
 			GetComponents<UMeshComponent>(AllMeshes);
-			for (UMeshComponent* MeshComp : AllMeshes)
-			{
-				MeshComp->SetHiddenInGame(bHide);
-			}
+			for (UMeshComponent* MeshComp : AllMeshes) MeshComp->SetHiddenInGame(bHide);
 		}
 		return;
 	}
@@ -148,10 +114,7 @@ void AChukHideSpot::SetHiddenView(bool bHide)
 	GetComponents<UMeshComponent>(Meshes);
 	for (UMeshComponent* MeshComp : Meshes)
 	{
-		if (!MeshComp || MeshComp->GetNumMaterials() == 0)
-		{
-			continue;
-		}
+		if (!MeshComp || MeshComp->GetNumMaterials() == 0) continue;
 		if (bHide)
 		{
 			TArray<TObjectPtr<UMaterialInterface>>& Saved = SavedMaterials.FindOrAdd(MeshComp);
@@ -164,14 +127,8 @@ void AChukHideSpot::SetHiddenView(bool bHide)
 		}
 		else if (const TArray<TObjectPtr<UMaterialInterface>>* Saved = SavedMaterials.Find(MeshComp))
 		{
-			for (int32 i = 0; i < Saved->Num(); ++i)
-			{
-				MeshComp->SetMaterial(i, (*Saved)[i]);
-			}
+			for (int32 i = 0; i < Saved->Num(); ++i) MeshComp->SetMaterial(i, (*Saved)[i]);
 		}
 	}
-	if (!bHide)
-	{
-		SavedMaterials.Reset();
-	}
+	if (!bHide) SavedMaterials.Reset();
 }

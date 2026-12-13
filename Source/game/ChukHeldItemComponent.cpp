@@ -1,5 +1,3 @@
-// 축영(逐影) - 손에 든 아이템 3D 모델 표시 컴포넌트
-
 #include "ChukHeldItemComponent.h"
 
 #include "ChukInventoryComponent.h"
@@ -17,7 +15,6 @@ UChukHeldItemComponent::UChukHeldItemComponent()
 	SetGenerateOverlapEvents(false);
 	SetCanEverAffectNavigation(false);
 
-	// 손 뼈에 붙은 크기(캐릭터 임포트 방식에 따라 100배 등)를 무시하고, Held Offset Scale 을 그대로 실제 크기로 쓴다
 	SetUsingAbsoluteScale(true);
 }
 
@@ -37,7 +34,6 @@ void UChukHeldItemComponent::BeginPlay()
 	Inventory->OnItemUsed.AddDynamic(this, &UChukHeldItemComponent::HandleItemUsed);
 	RefreshHeldItem();
 
-	// 등불 액터는 캐릭터 블루프린트의 BeginPlay 에서 늦게 붙을 수 있어서 잠깐 뒤에 한 번 더 맞춘다
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().SetTimer(LanternRefreshTimer, this, &UChukHeldItemComponent::RefreshLanternVisibility, 0.3f, false);
@@ -50,7 +46,7 @@ void UChukHeldItemComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void UChukHeldItemComponent::HandleHeldItemChanged(FName /*ItemId*/)
+void UChukHeldItemComponent::HandleHeldItemChanged(FName )
 {
 	RefreshHeldItem();
 }
@@ -65,7 +61,6 @@ void UChukHeldItemComponent::RefreshHeldItem()
 	HideHeldActor();
 	FTransform Offset = bHasData ? Data.HeldOffset : FTransform::Identity;
 
-	// 손 뼈의 크기만큼 위치가 같이 커지지 않게 나눠 준다 → Location 1 = 실제 1cm
 	if (USceneComponent* Parent = GetAttachParent())
 	{
 		const FVector ParentScale = Parent->GetSocketTransform(GetAttachSocketName()).GetScale3D();
@@ -81,7 +76,6 @@ void UChukHeldItemComponent::RefreshHeldItem()
 	{
 		SetStaticMesh(nullptr);
 
-		// 전에 만든 것이 있으면 다시 보여 준다 (떨어진 방울 같은 상태가 그대로 남음)
 		TObjectPtr<AActor>* Cached = HeldActorCache.Find(HeldId);
 		if (Cached && IsValid(*Cached) && (*Cached)->IsA(Data.HeldActorClass))
 		{
@@ -90,14 +84,12 @@ void UChukHeldItemComponent::RefreshHeldItem()
 		}
 		else
 		{
-			// 처음 들 때만 만들어서 손에 붙이고 충돌·물리를 끈다 (손에서 떨어지거나 다시 주워지지 않게)
 			FActorSpawnParameters Params;
 			Params.Owner = GetOwner();
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			HeldActor = GetWorld() ? GetWorld()->SpawnActor<AActor>(Data.HeldActorClass, GetComponentTransform(), Params) : nullptr;
 			if (HeldActor)
 			{
-				// 부품마다 충돌을 끈다 (액터 전체를 끄면, 블루프린트가 나중에 떨어뜨린 부품도 바닥을 뚫고 떨어짐)
 				TArray<UPrimitiveComponent*> Prims;
 				HeldActor->GetComponents<UPrimitiveComponent>(Prims);
 				for (UPrimitiveComponent* Prim : Prims)
@@ -106,17 +98,13 @@ void UChukHeldItemComponent::RefreshHeldItem()
 					Prim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 					Prim->SetGenerateOverlapEvents(false);
 				}
-				// 크기까지 맞춘다 → DT 의 Held Offset Scale 이 블루프린트 모델에도 적용됨
 				HeldActor->AttachToComponent(this, FAttachmentTransformRules::SnapToTargetIncludingScale);
 				HeldActorCache.Add(HeldId, HeldActor);
 			}
 		}
 		// TODO(기획 확인): 방울을 다시 주워 횟수가 늘어나도 떨어진 방울은 다시 붙지 않음
 	}
-	else
-	{
-		SetStaticMesh(bHasData ? Data.HeldMesh.Get() : nullptr);
-	}
+	else SetStaticMesh(bHasData ? Data.HeldMesh.Get() : nullptr);
 
 	RefreshLanternVisibility();
 
@@ -129,16 +117,10 @@ void UChukHeldItemComponent::RefreshHeldItem()
 
 void UChukHeldItemComponent::HandleItemUsed(FName ItemId)
 {
-	if (!HeldActor || ItemId != ShownItemId || !Inventory)
-	{
-		return;
-	}
+	if (!HeldActor || ItemId != ShownItemId || !Inventory) return;
 
 	FChukItemData Data;
-	if (!Inventory->GetItemData(ItemId, Data) || Data.HeldUseEventName.IsNone())
-	{
-		return;
-	}
+	if (!Inventory->GetItemData(ItemId, Data) || Data.HeldUseEventName.IsNone()) return;
 
 	UFunction* Func = HeldActor->FindFunction(Data.HeldUseEventName);
 	if (!Func || Func->ParmsSize > 0)
@@ -147,7 +129,6 @@ void UChukHeldItemComponent::HandleItemUsed(FName ItemId)
 		return;
 	}
 	HeldActor->ProcessEvent(Func, nullptr);
-
 }
 
 void UChukHeldItemComponent::HideHeldActor()
@@ -163,10 +144,7 @@ void UChukHeldItemComponent::DestroyAllHeldActors()
 {
 	for (TPair<FName, TObjectPtr<AActor>>& Pair : HeldActorCache)
 	{
-		if (IsValid(Pair.Value))
-		{
-			Pair.Value->Destroy();
-		}
+		if (IsValid(Pair.Value)) Pair.Value->Destroy();
 	}
 	HeldActorCache.Empty();
 	HeldActor = nullptr;
@@ -175,30 +153,17 @@ void UChukHeldItemComponent::DestroyAllHeldActors()
 void UChukHeldItemComponent::RefreshLanternVisibility()
 {
 	AActor* Owner = GetOwner();
-	if (!Owner || LanternActorNameKeyword.IsEmpty())
-	{
-		return;
-	}
+	if (!Owner || LanternActorNameKeyword.IsEmpty()) return;
 
 	const bool bShowLantern = Inventory && Inventory->IsHoldingLantern();
 
-	// 캐릭터에 붙은 액터(붙은 것에 또 붙은 것 포함) 중 이름에 키워드가 들어간 것만
 	TArray<AActor*> Attached;
 	Owner->GetAttachedActors(Attached, true, true);
 	for (AActor* Actor : Attached)
 	{
-		if (!IsValid(Actor) || Actor == HeldActor)
-		{
-			continue;
-		}
+		if (!IsValid(Actor) || Actor == HeldActor) continue;
 		bool bIsCached = false;
-		for (const TPair<FName, TObjectPtr<AActor>>& Pair : HeldActorCache)
-		{
-			bIsCached |= (Pair.Value == Actor);
-		}
-		if (!bIsCached && Actor->GetClass()->GetName().Contains(LanternActorNameKeyword))
-		{
-			Actor->SetActorHiddenInGame(!bShowLantern);
-		}
+		for (const TPair<FName, TObjectPtr<AActor>>& Pair : HeldActorCache) bIsCached |= (Pair.Value == Actor);
+		if (!bIsCached && Actor->GetClass()->GetName().Contains(LanternActorNameKeyword)) Actor->SetActorHiddenInGame(!bShowLantern);
 	}
 }

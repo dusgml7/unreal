@@ -1,6 +1,4 @@
-﻿// 축영(逐影) - 게임 진행 담당 (밤 시작, 자매 등장, 제한 시간, 게임 오버, 최종 추격전, 엔딩, 안개)
-
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -14,7 +12,6 @@ class UChukGameOverWidget;
 class UExponentialHeightFogComponent;
 class USoundBase;
 
-/** 게임 진행 단계 */
 UENUM(BlueprintType)
 enum class EChukGamePhase : uint8
 {
@@ -24,7 +21,6 @@ enum class EChukGamePhase : uint8
 	Ended		UMETA(DisplayName = "끝 (게임 오버 / 엔딩)")
 };
 
-/** 게임 오버 이유 */
 UENUM(BlueprintType)
 enum class EChukGameOverReason : uint8
 {
@@ -37,26 +33,22 @@ enum class EChukGameOverReason : uint8
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FChukGamePhaseChanged, EChukGamePhase, NewPhase);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FChukGameOverEvent, EChukGameOverReason, Reason);
 
-/**
- * 게임 진행 담당. 맵에 "하나만" 놓는다.
- *
- * ■ 흐름
- *   1. 시작 전: 플레이어가 Start Trigger 상자(이 액터의 노란 상자)에 들어가면 밤 시작
- *      → 제한 시간 시작 + 자매(장화·홍련)가 Chuk Sister Spawn Point 중 랜덤 위치에 등장
- *   2. 밤: 유품을 찾을 때마다 안개가 짙어짐. 유품 4개를 다 찾으면 → 세이브 → 최종 추격전
- *   3. 최종 추격전: 두 자매가 항상 추격, 숨기 불가, 방해 공격(물웅덩이·거리 감소) 발생.
- *      Chuk Burn Spot 에서 유품을 태우면 엔딩
- *   4. 게임 오버: 자매에게 잡힘 / 정신력 0 / 공포 100 / 아침이 옴
- *      - 최종 추격전 전: "다시 시작" → 맵을 처음부터 (유품·아이템 위치 다시 랜덤, 모든 값 초기화)
- *      - 최종 추격전 중: "다시 시작" → 추격전 직전 세이브에서
- *
- * ■ 블루프린트에서 쓰는 방법
- *   1. 맵에 Chuk Game Director 를 하나 놓고, Start Trigger 상자를 "게임이 시작되는 문" 에 맞춘다
- *   2. Details → Chuk|Director 에서 Janghwa Class / Hongryeon Class (자매 BP), BGM 지정
- *   3. 맵 곳곳에 Chuk Sister Spawn Point 를 놓는다 (자매가 나타날 수 있는 위치)
- *   4. 게임 오버·엔딩 화면은 기본 화면이 자동으로 뜬다. 디자인을 바꾸려면
- *      ChukGameOverWidget 을 부모로 위젯 BP 를 만들어 Game Over Widget Class 에 지정
- */
+// 접근 간격 표 한 칸: 밤이 FromSeconds 초 지난 뒤부터 MinInterval~MaxInterval 초마다 접근
+USTRUCT(BlueprintType)
+struct FChukApproachStep
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm", meta = (ClampMin = "0"))
+	float FromSeconds = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm", meta = (ClampMin = "1"))
+	float MinInterval = 12.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm", meta = (ClampMin = "1"))
+	float MaxInterval = 20.f;
+};
+
 UCLASS(Blueprintable)
 class GAME_API AChukGameDirector : public AActor
 {
@@ -65,99 +57,134 @@ class GAME_API AChukGameDirector : public AActor
 public:
 	AChukGameDirector();
 
-	/** 플레이어가 들어가면 밤(게임)이 시작되는 상자 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chuk|Director")
 	TObjectPtr<UBoxComponent> StartTrigger;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chuk|Director")
 	TObjectPtr<UAudioComponent> BgmAudio;
 
-	// ===================== 시간 =====================
-
-	/** 아침이 올 때까지의 시간 (초). 15분 = 900 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Time", meta = (ClampMin = "1"))
 	float NightDurationSeconds = 900.f;
 
-	/** 켜면 아래 Test Night Duration 을 쓴다 (아침 확인 테스트용) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Time")
 	bool bUseTestNightDuration = false;
 
-	/** 테스트용 짧은 밤 시간 (초) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Time", meta = (ClampMin = "1", EditCondition = "bUseTestNightDuration"))
 	float TestNightDurationSeconds = 60.f;
 
-	// ===================== 자매 =====================
-
-	/** 장화 BP (ChukSisterBase 자식) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sister")
 	TSubclassOf<AChukSisterBase> JanghwaClass;
 
-	/** 홍련 BP (ChukSisterBase 자식) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sister")
 	TSubclassOf<AChukSisterBase> HongryeonClass;
 
-	/** 자매가 나타날 위치는 플레이어에게서 최소 이 거리(cm) 이상 떨어진 곳 중에서 고른다 */
 	// TODO(기획 확인): 자매 등장 위치와 플레이어 사이 최소 거리 (임시 30m)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sister", meta = (ClampMin = "0"))
 	float MinSpawnDistanceFromPlayer = 3000.f;
 
-	// ===================== 소리 =====================
+	// 켜면 방 그래프의 이동 거리(플로이드 표)로 자매 생성 위치를 거른다. 끄거나 방 그래프가 없으면 직선거리
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm")
+	bool bUseFloydSpawnFilter = true;
 
-	/** 처음부터 계속 깔리는 배경 음악 */
+	// TODO(기획 확인): 자매 생성 위치와 플레이어 방 사이 최소 이동 거리 (임시 30m, 문을 거쳐 걷는 거리)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm", meta = (ClampMin = "0"))
+	float MinSpawnRoomDistance = 3000.f;
+
+	// 켜면 밤 시작 때 배회 지점을 k-센터(K=2)로 장화 구역·홍련 구역으로 나눠 줌. 끄면 둘 다 전체 지점을 돎. 최종 추격전에는 안 씀
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm")
+	bool bUseKCenterPatrol = true;
+
+	// 켜면 밤 동안 일정 간격마다 자매 한 명이 플레이어에서 K 번째로 가까운 배회 지점으로 다가감 (접근 타이밍)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm")
+	bool bUseNightApproach = true;
+
+	// 켜면 K 번째 지점을 퀵 선택(평균 O(N))으로, 끄면 전체 병합 정렬(O(N log N)) 뒤 K 번째로 고름 (결과는 같음, 비교용)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm")
+	bool bUseQuickSelect = true;
+
+	// TODO(기획 확인): 찾은 유품 수 [0, 1, 2개 이상]별 K. 작을수록 플레이어 가까이 옴
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm")
+	TArray<int32> ApproachKByDifficulty = { 5, 3, 1 };
+
+	// TODO(기획 확인): 접근 간격 (임시 12~20초 무작위)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm", meta = (ClampMin = "1"))
+	float ApproachIntervalMin = 12.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm", meta = (ClampMin = "1"))
+	float ApproachIntervalMax = 20.f;
+
+	// 켜면 밤 경과 시간에 따라 ApproachSteps 표에서 이진 탐색으로 간격을 고름. 끄면 위 Min/Max 고정
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm")
+	bool bUseApproachTable = true;
+
+	// TODO(기획 확인): 밤 경과 시간별 접근 간격. 기본은 지금과 같은 12~20초 한 칸 (예: 300초부터 8~14초 칸을 추가하면 후반에 더 자주 옴)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Algorithm", meta = (EditCondition = "bUseApproachTable"))
+	TArray<FChukApproachStep> ApproachSteps = { FChukApproachStep() };
+
+	// 밤이 Seconds 초 지났을 때 쓰는 접근 간격 표 칸 번호 (이진 탐색). 표가 비었으면 -1
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Algorithm")
+	int32 FindApproachStep(float Seconds);
+
+	// 지금 바로 접근 타이밍 실행. 반환 = 다가간 자매 (없으면 None)
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Algorithm")
+	AChukSisterBase* DoApproach();
+
+	// 접근 타이밍마다 불림 (발소리·연출 연결용)
+	UFUNCTION(BlueprintImplementableEvent, Category = "Chuk|Events")
+	void OnSisterApproach(AChukSisterBase* Sister, FVector Location);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Debug")
+	bool bDrawAlgorithmDebug = false;
+
+	// 배회 지점 사이 거리: 둘 다 방 안이고 이어져 있으면 플로이드 방 거리, 아니면 직선거리
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Algorithm")
+	float GetPatrolDistance(FVector A, FVector B);
+
+	// 배회 지점을 두 자매에게 나눠 줌 (밤 시작 때 자동 호출)
+	UFUNCTION(BlueprintCallable, Category = "Chuk|Algorithm")
+	void AssignPatrolClusters();
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sound")
 	TObjectPtr<USoundBase> BgmSound = nullptr;
 
-	/** 배경 음악 크기 (1 = 원래 크기). 기획 요청으로 0.7 */
+	// 켜면 시작 컷신이 끝나고 조작할 수 있을 때 BGM 시작 (컷신 중에는 BGM 없음)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sound")
+	bool bBgmAfterIntroCutscene = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sound", meta = (ClampMin = "0", ClampMax = "2"))
 	float BgmVolume = 0.7f;
 
-	/** 최종 추격전 배경 음악. 비우면 BGM 그대로 */
 	// TODO(기획 확인): 최종 추격전 음악 (아직 없음)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sound")
 	TObjectPtr<USoundBase> FinalChaseBgmSound = nullptr;
 
-	// ===================== 방해 공격 (최종 추격전) =====================
-
-	/** 물웅덩이 BP (ChukWaterPuddle 자식). 비우면 기본 클래스 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Attack")
 	TSubclassOf<AChukWaterPuddle> PuddleClass;
 
-	/** 방해 공격 간격 최소 (초) */
 	// TODO(기획 확인): 방해 공격 간격 (임시 12~20초, 물웅덩이와 거리 감소를 번갈아)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Attack", meta = (ClampMin = "1"))
 	float AttackIntervalMin = 12.f;
 
-	/** 방해 공격 간격 최대 (초) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Attack", meta = (ClampMin = "1"))
 	float AttackIntervalMax = 20.f;
 
-	/** 물웅덩이를 플레이어 진행 방향 앞 몇 cm 에 만들지 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Attack", meta = (ClampMin = "0"))
 	float PuddleAheadDistance = 250.f;
 
-	/** 거리 감소: 자매 속도 배율 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Attack", meta = (ClampMin = "1"))
 	float DashSpeedMultiplier = 1.5f;
 
-	/** 거리 감소: 빨라지는 시간 (초) */
 	// TODO(기획 확인): 거리 감소 지속 시간 (임시 3초)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Attack", meta = (ClampMin = "0"))
 	float DashDuration = 3.f;
 
-	// ===================== 안개 (난이도 연출) =====================
-
-	/** 찾은 유품 수(0~4)별 안개 짙기 배율. 맵에 있는 Exponential Height Fog 의 원래 짙기에 곱한다 */
 	// TODO(기획 확인): 유품 단계별 안개 짙기
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Fog")
 	TArray<float> FogDensityMultipliers = { 1.f, 2.f, 3.5f, 5.f, 7.f };
 
-	/** 안개가 바뀌는 데 걸리는 시간 (초) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Fog", meta = (ClampMin = "0.01"))
 	float FogChangeSeconds = 4.f;
 
-	// ===================== 화면 =====================
-
-	/** 게임 오버 / 엔딩 화면. 비우면 기본 화면 (ChukGameOverWidget) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	TSubclassOf<UChukGameOverWidget> GameOverWidgetClass;
 
@@ -179,16 +206,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	FText RestartButtonText = INVTEXT("다시 시작");
 
-	/** 유품을 태우면 자매 둘을 사라지게 함 (엔딩 연출) */
-	// 기획 확정(2026-12-13, 사용자 위임): 엔딩 = 자매 사라짐 → 화면이 서서히 검게 → 엔딩 화면
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	bool bHideSistersOnClear = true;
 
-	/** 엔딩 화면이 뜨기 전 화면이 검게 변하는 시간(초). 0 이면 바로 엔딩 화면 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI", meta = (ClampMin = "0"))
 	float EndingFadeSeconds = 2.f;
 
-	/** 엔딩 화면 제목 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	FText EndingTitle = INVTEXT("탈출 성공");
 
@@ -198,11 +221,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	FText EndingButtonText = INVTEXT("처음으로");
 
-	/** 켜면 화면 왼쪽 위에 단계·남은 시간 표시 (테스트용) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Debug")
 	bool bShowDebugText = false;
 
-	// ===================== 이벤트 =====================
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Debug")
+	bool bTestStartAtFinalRelic = false;
 
 	UPROPERTY(BlueprintAssignable, Category = "Chuk|Events")
 	FChukGamePhaseChanged OnPhaseChanged;
@@ -210,38 +233,29 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Chuk|Events")
 	FChukGameOverEvent OnGameOver;
 
-	// ===================== 함수 =====================
-
-	/** 맵에 놓인 Director 찾기 */
 	static AChukGameDirector* Find(const UObject* WorldContext);
 
 	UFUNCTION(BlueprintPure, Category = "Chuk|Director")
 	EChukGamePhase GetPhase() const { return Phase; }
 
-	/** 남은 밤 시간 (초) */
 	UFUNCTION(BlueprintPure, Category = "Chuk|Director")
 	float GetRemainingNightTime() const;
 
-	/** 밤 시작 (보통 Start Trigger 가 자동 호출) */
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Director")
 	void StartNight();
 
-	/** 최종 추격전 시작 (보통 유품 4개를 찾으면 자동 호출) */
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Director")
 	void StartFinalChase();
 
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Director")
 	void TriggerGameOver(EChukGameOverReason Reason);
 
-	/** 엔딩 (유품을 다 태웠을 때 Chuk Burn Spot 이 호출) */
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Director")
 	void FinishGame();
 
-	/** 게임 오버·엔딩 화면의 버튼이 호출 */
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Director")
 	void RestartGame();
 
-	/** 연출 연결용 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Chuk|Director")
 	void OnNightStarted();
 
@@ -275,6 +289,10 @@ private:
 	float FogTargetMultiplier = 1.f;
 
 	float NextAttackTime = 0.f;
+	float NextApproachTime = 0.f;
+	int32 ApproachTurn = 0;
+	TArray<float> ApproachStepTimes;
+	float PickApproachInterval();
 	bool bNextAttackIsPuddle = true;
 
 	float GetNightDuration() const { return bUseTestNightDuration ? TestNightDurationSeconds : NightDurationSeconds; }
@@ -289,6 +307,9 @@ private:
 
 	UFUNCTION()
 	void HandleEndingCutsceneFinished();
+
+	UFUNCTION()
+	void HandleIntroCutsceneFinished();
 
 	UFUNCTION()
 	void HandleStartTriggerOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
@@ -307,4 +328,9 @@ private:
 
 	UFUNCTION()
 	void HandleSanityDepleted();
+
+private:
+	void TestCollectStep();
+	FTimerHandle TestRelicTimer;
+	int32 TestSteps = 0;
 };
