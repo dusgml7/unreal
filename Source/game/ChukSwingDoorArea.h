@@ -1,4 +1,4 @@
-// 축영(逐影) - 그냥 놓인 문·창살 모형(Static Mesh)을 E 로 여닫게 만드는 구역
+﻿// 축영(逐影) - 그냥 놓인 문·창살 모형(Static Mesh)을 E 로 여닫게 만드는 구역
 
 #pragma once
 
@@ -25,6 +25,10 @@ public:
 	/** 열렸을 때 돌아가는 각도 (+/- 방향 포함) */
 	float OpenYaw = 90.f;
 	float OpenTime = 0.8f;
+	/** 켜면 돌지 않고 옆으로 밀려 열린다 (미닫이) */
+	bool bSlide = false;
+	/** 미닫이로 열렸을 때 움직이는 거리·방향 */
+	FVector SlideOffset = FVector::ZeroVector;
 	TObjectPtr<USoundBase> OpenSound;
 	TObjectPtr<USoundBase> CloseSound;
 
@@ -42,6 +46,7 @@ private:
 	bool bTargetOpen = false;
 	float Alpha = 0.f; // 0 닫힘 ~ 1 열림
 	FRotator ClosedRotation;
+	FVector ClosedLocation;
 	bool bInit = false;
 };
 
@@ -52,7 +57,8 @@ private:
  * ■ 사용법
  *   1. 레벨에 "Chuk Swing Door Area" 를 놓고, 주황 상자가 대상 건물을 덮도록 크기를 맞춘다.
  *   2. Mesh Keywords 에 열고 싶은 모형 이름(예: SM_GNGS_WindowA)을 넣는다.
- *   3. 나란히 붙은 두 짝은 양쪽으로 갈라져 같이 열린다. 상자 가운데(건물 안쪽) 방향으로 열린다.
+ *   3. 나란히 붙은 두 짝은 양쪽으로 갈라져 같이 열린다. Slide Open 이 켜져 있으면 옆으로 밀려 열리고(미닫이),
+ *      꺼져 있으면 상자 가운데(건물 안쪽) 방향으로 돌아 열린다(여닫이).
  */
 UCLASS(Blueprintable)
 class GAME_API AChukSwingDoorArea : public AActor
@@ -78,7 +84,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Door", meta = (ClampMin = "0.05"))
 	float OpenTime = 0.8f;
 
-	/** 켜면 상자 가운데(건물 안쪽)로 열리고, 끄면 바깥으로 열린다 */
+	/**
+	 * 켜면 문이 돌지 않고 양옆으로 밀려 열린다 (미닫이). 두 짝이면 서로 반대쪽(바깥)으로 갈라져 밀린다.
+	 * 끄면 돌쩌귀를 축으로 돌아 열린다 (여닫이)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Door")
+	bool bSlideOpen = true;
+
+	/** 미닫이일 때 문짝 너비의 몇 배만큼 밀리는지 (1 = 문짝 너비만큼 다 밀림) */
+	// TODO(기획 확인): 미닫이로 얼마나 밀려 열릴지
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Door", meta = (EditCondition = "bSlideOpen", ClampMin = "0.1", ClampMax = "2"))
+	float SlideWidthRatio = 0.95f;
+
+	/** 미닫이일 때 옆 문짝과 겹쳐 깜빡이지 않게 앞뒤로 살짝 비켜나는 거리(cm) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Door", meta = (EditCondition = "bSlideOpen", ClampMin = "0"))
+	float SlideDepthOffset = 8.f;
+
+	/** 켜면 상자 가운데(건물 안쪽)로 열리고, 끄면 바깥으로 열린다 (미닫이는 비켜나는 쪽) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Door")
 	bool bOpenInward = true;
 

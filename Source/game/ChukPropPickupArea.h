@@ -1,4 +1,4 @@
-// 축영(逐影) - 그냥 놓인 소품(예: 촛대)을 줍는 아이템(예: 등잔)으로 바꾸는 구역
+﻿// 축영(逐影) - 그냥 놓인 소품(예: 촛대)을 줍는 아이템(예: 등잔)으로 바꾸는 구역
 
 #pragma once
 
@@ -41,6 +41,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Pickup")
 	bool bHidePickupMesh = true;
 
+	/**
+	 * 게임 시작 후 이 시간(초) 동안 1초마다 소품을 다시 찾는다.
+	 * (궐내각사처럼 레벨 인스턴스 안의 소품은 게임 시작보다 늦게 불러와져서, 처음 한 번만 찾으면 0 개가 됨)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Pickup", meta = (ClampMin = "0"))
+	float RescanSeconds = 15.f;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -50,4 +57,11 @@ private:
 
 	UPROPERTY()
 	TMap<TObjectPtr<AActor>, TObjectPtr<AActor>> PickupToProp;
+
+	/** 이미 아이템으로 바꾼 소품 */
+	TSet<TWeakObjectPtr<AActor>> ConvertedProps;
+	void ConvertProps();
+	FTimerHandle RescanTimer;
+	float RescanElapsed = 0.f;
+	int32 LastOutsideCount = 0;
 };

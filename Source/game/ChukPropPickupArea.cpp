@@ -1,4 +1,4 @@
-// 축영(逐影) - 소품을 줍는 아이템으로 바꾸는 구역
+﻿// 축영(逐影) - 소품을 줍는 아이템으로 바꾸는 구역
 
 #include "ChukPropPickupArea.h"
 
@@ -7,6 +7,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
+#include "TimerManager.h"
 
 AChukPropPickupArea::AChukPropPickupArea()
 {
@@ -30,13 +31,36 @@ void AChukPropPickupArea::BeginPlay()
 		return;
 	}
 
+	ConvertProps();
+	if (RescanSeconds > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(RescanTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			RescanElapsed += 1.f;
+			ConvertProps();
+			if (RescanElapsed >= RescanSeconds)
+			{
+				if (ConvertedProps.Num() == 0)
+				{
+					UE_LOG(LogTemp, Warning, TEXT("[ChukPropPickupArea] %s: 바꾼 소품이 없습니다. 이름이 맞는 소품 %d 개가 초록 상자 밖에 있습니다 (상자 크기·위치 확인)"),
+						*GetName(), LastOutsideCount);
+				}
+				GetWorldTimerManager().ClearTimer(RescanTimer);
+			}
+		}), 1.f, true);
+	}
+}
+
+void AChukPropPickupArea::ConvertProps()
+{
 	const FTransform BoxXform = Box->GetComponentTransform();
 	const FVector Ext = Box->GetUnscaledBoxExtent();
 	TArray<AActor*> Props;
+	LastOutsideCount = 0;
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{
 		AActor* Actor = *It;
-		if (Actor->IsA<AChukItemPickup>())
+		if (Actor->IsA<AChukItemPickup>() || ConvertedProps.Contains(Actor))
 		{
 			continue;
 		}
@@ -50,6 +74,10 @@ void AChukPropPickupArea::BeginPlay()
 		if (bMatch && FMath::Abs(Local.X) <= Ext.X && FMath::Abs(Local.Y) <= Ext.Y && FMath::Abs(Local.Z) <= Ext.Z)
 		{
 			Props.Add(Actor);
+		}
+		else if (bMatch)
+		{
+			++LastOutsideCount;
 		}
 	}
 
@@ -86,9 +114,13 @@ void AChukPropPickupArea::BeginPlay()
 			Prop->AttachToActor(Pickup, FAttachmentTransformRules::KeepWorldTransform);
 		}
 		PickupToProp.Add(Pickup, Prop);
+		ConvertedProps.Add(Prop);
 		Pickup->OnDestroyed.AddDynamic(this, &AChukPropPickupArea::HandlePickupDestroyed);
 	}
-	UE_LOG(LogTemp, Log, TEXT("[ChukPropPickupArea] %s: 소품 %d 개를 아이템으로 바꿈"), *GetName(), Props.Num());
+	if (Props.Num() > 0)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[ChukPropPickupArea] %s: 소품 %d 개를 아이템으로 바꿈 (지금까지 %d 개)"), *GetName(), Props.Num(), ConvertedProps.Num());
+	}
 }
 
 void AChukPropPickupArea::HandlePickupDestroyed(AActor* DestroyedActor)
