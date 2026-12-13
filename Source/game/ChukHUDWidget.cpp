@@ -1,5 +1,6 @@
 ﻿#include "ChukHUDWidget.h"
 
+#include "ChukCutscenePlayer.h"
 #include "ChukGaugeComponent.h"
 #include "ChukHideComponent.h"
 #include "ChukHideSpot.h"
@@ -93,6 +94,9 @@ void UChukHUDWidget::NativeConstruct()
 	{
 		if (APawn* Pawn = GetOwningPlayerPawn()) BindToPawn(Pawn);
 	}
+
+	// 화면의 모든 글씨(상호작용 안내, 숨기 횟수, 게이지 이름, 아이템 개수 등)를 덕온공주체로
+	if (bUseGameFont) AChukCutscenePlayer::ApplyGameFontToWidget(this);
 }
 
 void UChukHUDWidget::BindToPawn(APawn* Pawn)

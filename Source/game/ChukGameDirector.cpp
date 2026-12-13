@@ -58,6 +58,8 @@ void AChukGameDirector::BeginPlay()
 {
 	Super::BeginPlay();
 
+	BgmAudio->OnAudioFinished.AddUniqueDynamic(this, &AChukGameDirector::HandleBgmFinished);
+
 	UWorld* World = GetWorld();
 
 	if (GEngine) GEngine->BlockTillLevelStreamingCompleted(World);
@@ -185,9 +187,34 @@ void AChukGameDirector::PlayBgm(USoundBase* Sound)
 	BgmAudio->Play();
 }
 
+void AChukGameDirector::HandleBgmFinished()
+{
+	// 추격전이 아닐 때는 아무것도 하지 않음 (추격전이 끝나면 반복도 멈춤)
+	if (Phase != EChukGamePhase::FinalChase || !FinalChaseBgmSound) return;
+	// 곡을 바꾸느라 멈춘 경우에는 이미 새 곡이 재생 중이므로 무시
+	if (BgmAudio->IsPlaying()) return;
+	const USoundBase* Finished = BgmAudio->GetSound();
+	if (Finished == FinalChaseIntroSound || Finished == FinalChaseBgmSound)
+	{
+		BgmAudio->SetSound(FinalChaseBgmSound);
+		BgmAudio->SetVolumeMultiplier(BgmVolume);
+		BgmAudio->Play();
+	}
+}
+
 void AChukGameDirector::SetPhase(EChukGamePhase NewPhase)
 {
 	if (Phase == NewPhase) return;
+	// 추격전이 끝나면 추격전 음악을 끔
+	if (Phase == EChukGamePhase::FinalChase && BgmAudio->IsPlaying())
+	{
+		const USoundBase* Current = BgmAudio->GetSound();
+		if (Current && (Current == FinalChaseIntroSound || Current == FinalChaseBgmSound))
+		{
+			if (FinalChaseBgmFadeOutSeconds > 0.f) BgmAudio->FadeOut(FinalChaseBgmFadeOutSeconds, 0.f);
+			else BgmAudio->Stop();
+		}
+	}
 	Phase = NewPhase;
 	OnPhaseChanged.Broadcast(Phase);
 }
@@ -428,7 +455,11 @@ void AChukGameDirector::StartFinalChase()
 		}
 	}
 
-	if (FinalChaseBgmSound) PlayBgm(FinalChaseBgmSound);
+	// 시작 음악(Music1-1)을 한 번 틀고, 끝나면 HandleBgmFinished에서 반복 음악(Music1-2)으로 넘어감
+	if (USoundBase* ChaseStart = FinalChaseIntroSound ? FinalChaseIntroSound.Get() : FinalChaseBgmSound.Get())
+	{
+		PlayBgm(ChaseStart);
+	}
 	NextAttackTime = FMath::FRandRange(AttackIntervalMin, FMath::Max(AttackIntervalMin, AttackIntervalMax));
 	OnFinalChaseStarted();
 }

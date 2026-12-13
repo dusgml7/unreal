@@ -17,7 +17,13 @@ void UChukDiaryWidget::NativeOnInitialized()
 
 void UChukDiaryWidget::ApplyDiaryFont()
 {
-	UFont* Font = DiaryFont ? DiaryFont.Get() : AChukCutscenePlayer::FindGameFont(this);
+	// 따로 지정한 글씨체가 없으면 일기 창의 모든 글씨(닫기 안내 등 포함)를 게임 글씨체로
+	if (!DiaryFont)
+	{
+		AChukCutscenePlayer::ApplyGameFontToWidget(this);
+		return;
+	}
+	UFont* Font = DiaryFont.Get();
 	if (!Font) return;
 	for (UTextBlock* Text : { TitleText.Get(), WriterText.Get(), BodyText.Get() })
 	{

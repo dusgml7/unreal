@@ -135,6 +135,12 @@ public:
 	// 레벨에 있는 컷신 액터 중 글씨체가 지정된 첫 번째의 글씨체
 	static UFont* FindGameFont(const UObject* WorldContext);
 
+	// 위젯 안의 모든 글씨(TextBlock)를 게임 글씨체(덕온공주체)로 바꿈. 글씨 크기·색은 그대로 둠
+	// 안에 들어 있는 다른 위젯 블루프린트의 글씨까지 모두 바꿈
+	// 블루프린트에서 쓰는 법: 위젯의 Event Construct 끝에서 "Apply Game Font To Widget" 노드에 Self 연결
+	UFUNCTION(BlueprintCallable, Category = "Chuk|UI", meta = (DisplayName = "Apply Game Font To Widget"))
+	static void ApplyGameFontToWidget(class UUserWidget* Widget);
+
 	// 대사를 다음 줄로 넘김 (좌클릭 모드). 블루프린트에서 버튼 등에 연결해도 됨
 	UFUNCTION(BlueprintCallable, Category = "Chuk|Cutscene")
 	void AdvanceLine();

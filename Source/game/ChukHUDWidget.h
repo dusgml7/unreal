@@ -120,6 +120,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Chuk|UI")
 	void RefreshRelicSlots();
 
+	// 켜면 HUD의 모든 글씨를 게임 글씨체(컷신 액터에 지정한 덕온공주체)로 바꿈
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|UI")
+	bool bUseGameFont = true;
+
 	UFUNCTION(BlueprintCallable, Category = "Chuk|UI")
 	void BindToPawn(APawn* Pawn);
 

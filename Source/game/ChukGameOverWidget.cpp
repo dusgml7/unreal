@@ -1,5 +1,7 @@
 #include "ChukGameOverWidget.h"
 
+#include "ChukCutscenePlayer.h"
+
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -61,6 +63,7 @@ void UChukGameOverWidget::NativeConstruct()
 	Super::NativeConstruct();
 	if (btn_restart) btn_restart->OnClicked.AddUniqueDynamic(this, &UChukGameOverWidget::HandleRestartClicked);
 	ApplyContent();
+	AChukCutscenePlayer::ApplyGameFontToWidget(this);
 }
 
 void UChukGameOverWidget::SetContent(const FText& Title, const FText& Message, const FText& ButtonText)

@@ -5,6 +5,8 @@
 #include "ChukPlayerController.h"
 #include "Components/InputComponent.h"
 #include "Components/TextBlock.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetTree.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -205,6 +207,37 @@ UFont* AChukCutscenePlayer::FindGameFont(const UObject* WorldContext)
 		if (UFont* Font = It->GetSubtitleFontObject()) return Font;
 	}
 	return nullptr;
+}
+
+void AChukCutscenePlayer::ApplyGameFontToWidget(UUserWidget* Widget)
+{
+	if (!Widget) return;
+	UFont* Font = FindGameFont(Widget);
+	if (!Font) return;
+
+	TArray<UUserWidget*> Pending = { Widget };
+	TSet<UUserWidget*> Visited;
+	while (Pending.Num() > 0)
+	{
+		UUserWidget* Current = Pending.Pop();
+		if (!Current || Visited.Contains(Current) || !Current->WidgetTree) continue;
+		Visited.Add(Current);
+		Current->WidgetTree->ForEachWidget([&Pending, Font](UWidget* Child)
+		{
+			if (UTextBlock* Text = Cast<UTextBlock>(Child))
+			{
+				FSlateFontInfo Info = Text->GetFont();
+				if (Info.FontObject == Font) return;
+				Info.FontObject = Font;
+				Info.TypefaceFontName = NAME_None;
+				Text->SetFont(Info);
+			}
+			else if (UUserWidget* Inner = Cast<UUserWidget>(Child))
+			{
+				Pending.Add(Inner);
+			}
+		});
+	}
 }
 
 void AChukCutscenePlayer::SkipCutscene()

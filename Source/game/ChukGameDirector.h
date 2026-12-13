@@ -154,9 +154,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sound", meta = (ClampMin = "0", ClampMax = "2"))
 	float BgmVolume = 0.7f;
 
-	// TODO(기획 확인): 최종 추격전 음악 (아직 없음)
+	// 최종 추격전 시작 음악 (Music1-1). 추격전이 시작되면 한 번 재생되고, 끝나면 아래 반복 음악으로 넘어감
+	// 비워 두면 바로 반복 음악부터 재생
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sound")
+	TObjectPtr<USoundBase> FinalChaseIntroSound = nullptr;
+
+	// 최종 추격전 반복 음악 (Music1-2). 추격전이 끝날 때까지 계속 반복
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sound")
 	TObjectPtr<USoundBase> FinalChaseBgmSound = nullptr;
+
+	// 추격전이 끝날 때(탈출·게임 오버) 추격전 음악이 서서히 꺼지는 시간(초). 0이면 바로 끔
+	// TODO(기획 확인): 추격전이 끝난 뒤 음악을 끌지, 몇 초에 걸쳐 끌지 (임시 2초)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Sound", meta = (ClampMin = "0", Units = "Seconds"))
+	float FinalChaseBgmFadeOutSeconds = 2.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Attack")
 	TSubclassOf<AChukWaterPuddle> PuddleClass;
@@ -304,6 +314,10 @@ private:
 	void ShowEndingScreen();
 	FTimerHandle EndingFadeTimer;
 	void PlayBgm(USoundBase* Sound);
+
+	// 배경음 한 곡이 끝났을 때: 추격전 중이면 시작 음악 → 반복 음악, 반복 음악 → 다시 처음부터
+	UFUNCTION()
+	void HandleBgmFinished();
 
 	UFUNCTION()
 	void HandleEndingCutsceneFinished();
