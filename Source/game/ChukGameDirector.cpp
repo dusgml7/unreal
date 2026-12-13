@@ -602,7 +602,29 @@ void AChukGameDirector::TriggerGameOver(EChukGameOverReason Reason)
 	}
 
 	OnGameOver.Broadcast(Reason);
+
+	// 잡혔을 때: 자매 BP의 On Caught Player 이벤트가 점프스케어를 보여 주는 동안 잠깐 기다렸다가 게임오버 화면을 띄운다.
+	if (Reason == EChukGameOverReason::Caught && CaughtScareSeconds > 0.f)
+	{
+		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+		{
+			PC->SetIgnoreMoveInput(true);
+			PC->SetIgnoreLookInput(true);
+		}
+		GetWorldTimerManager().SetTimer(CaughtScareTimer, this, &AChukGameDirector::ShowCaughtScreen, CaughtScareSeconds, false);
+		return;
+	}
 	ShowEndScreen(GameOverTitle, *Message, RestartButtonText);
+}
+
+void AChukGameDirector::ShowCaughtScreen()
+{
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+	{
+		PC->ResetIgnoreMoveInput();
+		PC->ResetIgnoreLookInput();
+	}
+	ShowEndScreen(GameOverTitle, CaughtMessage, RestartButtonText);
 }
 
 void AChukGameDirector::FinishGame()
