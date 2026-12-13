@@ -4,6 +4,13 @@
 #include "ChukGameOverWidget.h"
 #include "ChukGaugeComponent.h"
 #include "ChukHideComponent.h"
+#include "ChukHUDWidget.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Engine/StaticMeshActor.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "ChukRelicSubsystem.h"
 #include "ChukRoomGraphSubsystem.h"
 #include "ChukRoomVolume.h"
@@ -60,7 +67,19 @@ void AChukGameDirector::BeginPlay()
 
 	BgmAudio->OnAudioFinished.AddUniqueDynamic(this, &AChukGameDirector::HandleBgmFinished);
 
+	// 엔진은 모든 액터의 BeginPlay를 다 부른 "뒤에" 게임 시작 표시를 함.
+	// 그 전에(여기서) 레벨 로딩을 기다리면, 그때 들어온 레벨(궐내각사 등 레벨 인스턴스)의 액터는 BeginPlay를 못 받아서
+	// 아이템 생성기·유물 관리자가 동작하지 않음 (시작 화면에서 맵을 열었을 때 생기던 문제).
+	// 그래서 게임 시작 표시가 끝난 다음 프레임에 나머지를 처리함
 	UWorld* World = GetWorld();
+	if (World->GetBegunPlay()) FinishBeginPlay();
+	else World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &AChukGameDirector::FinishBeginPlay));
+}
+
+void AChukGameDirector::FinishBeginPlay()
+{
+	UWorld* World = GetWorld();
+	if (!World) return;
 
 	if (GEngine) GEngine->BlockTillLevelStreamingCompleted(World);
 	if (!World->URL.HasOption(TEXT("ChukLoadSave")))
@@ -493,6 +512,7 @@ void AChukGameDirector::HandleSanityDepleted()
 void AChukGameDirector::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickDeathScene(DeltaSeconds);
 
 	if (!FMath::IsNearlyEqual(FogMultiplier, FogTargetMultiplier))
 	{
@@ -565,6 +585,12 @@ void AChukGameDirector::DoAttack()
 			Spawn = Hit.ImpactPoint;
 		}
 		const TSubclassOf<AChukWaterPuddle> Class = PuddleClass ? PuddleClass : TSubclassOf<AChukWaterPuddle>(AChukWaterPuddle::StaticClass());
+		// 물웅덩이 액터의 중심은 판정 상자 가운데라서, 바닥 위로 상자 높이의 절반만큼 올려 생성
+		// (그대로 바닥에 두면 웅덩이 모델이 바닥 아래로 묻혀 안 보임)
+		if (const AChukWaterPuddle* Defaults = Class->GetDefaultObject<AChukWaterPuddle>())
+		{
+			if (Defaults->Trigger) Spawn.Z += Defaults->Trigger->GetUnscaledBoxExtent().Z * Defaults->Trigger->GetRelativeScale3D().Z;
+		}
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		GetWorld()->SpawnActor<AChukWaterPuddle>(Class, Spawn, FRotator::ZeroRotator, SpawnParams);
@@ -603,6 +629,14 @@ void AChukGameDirector::TriggerGameOver(EChukGameOverReason Reason)
 
 	OnGameOver.Broadcast(Reason);
 
+	// 정신력·공포로 죽었으면 쓰러지는 장면 → 옆 모습 확대 → 창
+	const bool bGaugeDeath = Reason == EChukGameOverReason::SanityDepleted || Reason == EChukGameOverReason::FearMaxed;
+	if (bGaugeDeath && PlayDeathScene())
+	{
+		PendingEndMessage = *Message;
+		return;
+	}
+
 	// 잡혔을 때: 자매 BP의 On Caught Player 이벤트가 점프스케어를 보여 주는 동안 잠깐 기다렸다가 게임오버 화면을 띄운다.
 	if (Reason == EChukGameOverReason::Caught && CaughtScareSeconds > 0.f)
 	{
@@ -615,6 +649,205 @@ void AChukGameDirector::TriggerGameOver(EChukGameOverReason Reason)
 		return;
 	}
 	ShowEndScreen(GameOverTitle, *Message, RestartButtonText);
+}
+
+bool AChukGameDirector::PlayDeathScene()
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	APawn* Player = PC ? PC->GetPawn() : nullptr;
+	if (!PlayerDeathMesh || !World || !Player) return false;
+
+	// 발밑 바닥 찾기
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ChukDeathScene), false, Player);
+	DeathBase = Player->GetActorLocation();
+	FHitResult Hit;
+	if (World->LineTraceSingleByChannel(Hit, DeathBase, DeathBase - FVector(0.f, 0.f, 500.f), ECC_Visibility, Params)) DeathBase = Hit.ImpactPoint;
+	DeathFacing = FRotator(0.f, Player->GetActorRotation().Yaw, 0.f);
+
+	// 지금 보고 있는 1인칭 시점에서 시작
+	PC->GetPlayerViewPoint(DeathFallStartLoc, DeathFallStartRot);
+
+	// 플레이어 멈추고 숨기기
+	PC->SetIgnoreMoveInput(true);
+	PC->SetIgnoreLookInput(true);
+	if (ACharacter* Character = Cast<ACharacter>(Player))
+	{
+		if (UCharacterMovementComponent* Move = Character->GetCharacterMovement())
+		{
+			Move->StopMovementImmediately();
+			Move->DisableMovement();
+		}
+	}
+	Player->SetActorHiddenInGame(true);
+	Player->SetActorEnableCollision(false);
+
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (ACameraActor* Cam = World->SpawnActor<ACameraActor>(DeathFallStartLoc, DeathFallStartRot, Spawn))
+	{
+		Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
+		if (PC->PlayerCameraManager) Cam->GetCameraComponent()->SetFieldOfView(PC->PlayerCameraManager->GetFOVAngle());
+		DeathFallCamera = Cam;
+		PC->SetViewTarget(Cam);
+	}
+
+	if (bHideHUDDuringDeath)
+	{
+		TArray<UUserWidget*> Widgets;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, Widgets, UChukHUDWidget::StaticClass(), false);
+		for (UUserWidget* Widget : Widgets)
+		{
+			HiddenHUDWidgets.Emplace(Widget, Widget->GetVisibility());
+			Widget->SetVisibility(ESlateVisibility::Hidden);
+		}
+	}
+
+	DeathStage = 1;
+	DeathStageTime = 0.f;
+	UE_LOG(LogTemp, Log, TEXT("[ChukGameDirector] 죽음 연출 시작"));
+	return true;
+}
+
+void AChukGameDirector::BeginDeathSideView()
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	if (!World || !PC) return;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ChukDeathScene), false, PC->GetPawn());
+
+	// 쓰러진 모델 놓기
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FRotator BodyRot = (FQuat(DeathFacing) * FQuat(DeathMeshRotation)).Rotator();
+	AStaticMeshActor* Body = World->SpawnActor<AStaticMeshActor>(DeathBase + DeathFacing.RotateVector(DeathMeshOffset), BodyRot, Spawn);
+	if (Body)
+	{
+		Body->SetMobility(EComponentMobility::Movable);
+		Body->GetStaticMeshComponent()->SetStaticMesh(PlayerDeathMesh);
+		Body->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Body->SetActorScale3D(DeathMeshScale);
+		DeathBody = Body;
+		Params.AddIgnoredActor(Body);
+	}
+
+	// 옆 카메라: 몸 가운데를 옆에서 바라봄. 벽에 막히면 앞으로 당김
+	// 충돌을 꺼 둔 모델이라 true(충돌 없는 컴포넌트 포함)로 크기를 구함
+	const FVector Center = Body ? Body->GetComponentsBoundingBox(true).GetCenter() : DeathBase;
+	const FRotator Around(0.f, BodyRot.Yaw + DeathCameraYawOffset, 0.f);
+	FVector CamLoc = Center + Around.Vector() * DeathCameraDistance + FVector(0.f, 0.f, DeathCameraHeight);
+	FHitResult Hit;
+	if (World->LineTraceSingleByChannel(Hit, Center, CamLoc, ECC_Camera, Params))
+	{
+		CamLoc = Hit.Location + (Center - CamLoc).GetSafeNormal() * 20.f;
+	}
+	if (ACameraActor* Cam = World->SpawnActor<ACameraActor>(CamLoc, (Center - CamLoc).Rotation(), Spawn))
+	{
+		Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
+		Cam->GetCameraComponent()->SetFieldOfView(DeathCameraStartFOV);
+		DeathCamera = Cam;
+		PC->SetViewTarget(Cam);
+	}
+	if (DeathFallCamera)
+	{
+		DeathFallCamera->Destroy();
+		DeathFallCamera = nullptr;
+	}
+	if (PC->PlayerCameraManager && DeathFadeSeconds > 0.f)
+	{
+		PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, DeathFadeSeconds, FLinearColor::Black, false, false);
+	}
+}
+
+void AChukGameDirector::TickDeathScene(float DeltaSeconds)
+{
+	if (DeathStage <= 0 || DeathStage >= 4) return;
+	DeathStageTime += DeltaSeconds;
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+
+	if (DeathStage == 1)
+	{
+		// 1인칭 시점이 점점 빨라지며 바닥으로 쓰러짐
+		const float Alpha = DeathFallSeconds > 0.f ? FMath::Clamp(DeathStageTime / DeathFallSeconds, 0.f, 1.f) : 1.f;
+		const float Ease = FMath::InterpEaseIn(0.f, 1.f, Alpha, 2.f);
+		if (DeathFallCamera)
+		{
+			const FVector EndLoc(DeathFallStartLoc.X, DeathFallStartLoc.Y, DeathBase.Z + DeathFallEyeHeight);
+			const FRotator EndRot(DeathFallPitch, DeathFallStartRot.Yaw, DeathFallRoll);
+			DeathFallCamera->SetActorLocation(FMath::Lerp(DeathFallStartLoc, EndLoc, Ease));
+			DeathFallCamera->SetActorRotation(FRotator(
+				FMath::Lerp(DeathFallStartRot.Pitch, EndRot.Pitch, Ease),
+				DeathFallStartRot.Yaw,
+				FMath::Lerp(0.f, EndRot.Roll, Ease)));
+		}
+		if (Alpha >= 1.f)
+		{
+			DeathStage = 2;
+			DeathStageTime = 0.f;
+			if (PC && PC->PlayerCameraManager && DeathFadeSeconds > 0.f)
+			{
+				PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, DeathFadeSeconds, FLinearColor::Black, false, true);
+			}
+		}
+		return;
+	}
+
+	if (DeathStage == 2)
+	{
+		// 화면이 다 어두워지면 옆 모습으로
+		if (DeathStageTime >= DeathFadeSeconds)
+		{
+			BeginDeathSideView();
+			DeathStage = 3;
+			DeathStageTime = 0.f;
+		}
+		return;
+	}
+
+	// 옆 모습을 천천히 확대
+	const float Alpha = DeathCameraSeconds > 0.f ? FMath::Clamp(DeathStageTime / DeathCameraSeconds, 0.f, 1.f) : 1.f;
+	if (ACameraActor* Cam = Cast<ACameraActor>(DeathCamera))
+	{
+		Cam->GetCameraComponent()->SetFieldOfView(FMath::InterpEaseInOut(DeathCameraStartFOV, DeathCameraEndFOV, Alpha, 2.f));
+	}
+	if (Alpha >= 1.f)
+	{
+		DeathStage = 4;
+		ShowEndScreen(GameOverTitle, PendingEndMessage, RestartButtonText);
+	}
+}
+
+void AChukGameDirector::ClearDeathScene()
+{
+	const bool bWasPlaying = DeathStage != 0;
+	DeathStage = 0;
+	if (DeathBody) DeathBody->Destroy();
+	if (DeathCamera) DeathCamera->Destroy();
+	if (DeathFallCamera) DeathFallCamera->Destroy();
+	DeathBody = nullptr;
+	DeathCamera = nullptr;
+	DeathFallCamera = nullptr;
+	if (!bWasPlaying) return;
+
+	// 저장 지점에서 이어 할 때(맵을 다시 읽지 않을 때) 플레이어를 원래대로
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	if (PC && PC->PlayerCameraManager) PC->PlayerCameraManager->StopCameraFade();
+	APawn* Player = PC ? PC->GetPawn() : nullptr;
+	if (!Player) return;
+	Player->SetActorHiddenInGame(false);
+	Player->SetActorEnableCollision(true);
+	if (ACharacter* Character = Cast<ACharacter>(Player))
+	{
+		if (UCharacterMovementComponent* Move = Character->GetCharacterMovement()) Move->SetMovementMode(MOVE_Walking);
+	}
+	PC->ResetIgnoreMoveInput();
+	PC->ResetIgnoreLookInput();
+	PC->SetViewTarget(Player);
+	for (const TPair<TWeakObjectPtr<UUserWidget>, ESlateVisibility>& Pair : HiddenHUDWidgets)
+	{
+		if (Pair.Key.IsValid()) Pair.Key->SetVisibility(Pair.Value);
+	}
+	HiddenHUDWidgets.Reset();
 }
 
 void AChukGameDirector::ShowCaughtScreen()
@@ -704,6 +937,7 @@ void AChukGameDirector::ShowEndScreen(const FText& Title, const FText& Message, 
 void AChukGameDirector::RestartGame()
 {
 	UGameplayStatics::SetGamePaused(this, false);
+	ClearDeathScene();
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{
 		PC->SetInputMode(FInputModeGameOnly());
@@ -719,6 +953,13 @@ void AChukGameDirector::RestartGame()
 	}
 
 	if (Save) Save->DeleteSavePoint();
+
+	// 게임을 끝까지 깼으면 시작 화면으로
+	if (bVictory && !TitleLevel.IsNull())
+	{
+		UGameplayStatics::OpenLevelBySoftObjectPtr(this, TitleLevel, true);
+		return;
+	}
 	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
 	UGameplayStatics::OpenLevel(this, FName(*LevelName), true, TEXT("ChukRestart"));
 }

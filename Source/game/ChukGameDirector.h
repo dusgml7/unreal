@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Components/SlateWrapperTypes.h"
 #include "ChukGameDirector.generated.h"
 
 class AChukSisterBase;
@@ -11,6 +12,8 @@ class UBoxComponent;
 class UChukGameOverWidget;
 class UExponentialHeightFogComponent;
 class USoundBase;
+class UStaticMesh;
+class UUserWidget;
 
 UENUM(BlueprintType)
 enum class EChukGamePhase : uint8
@@ -220,6 +223,73 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	FText RestartButtonText = INVTEXT("다시 시작");
 
+	// ── 정신력·공포 게이지로 죽었을 때 연출 ──
+	// 1) 1인칭 시점이 바닥으로 쓰러짐 (Death Fall Seconds)
+	// 2) 화면이 어두워짐 (Death Fade Seconds)
+	// 3) 그 자리 바닥에 이 "쓰러진 모델"을 놓고, 옆에서 보며 화면이 밝아진 뒤
+	//    Death Camera Seconds 동안 천천히 확대 → 다시 시작하기 창
+	// 비워 두면 예전처럼 바로 다시 시작하기 창이 뜸 (자매에게 잡혔을 때는 항상 바로 뜸)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death")
+	TObjectPtr<UStaticMesh> PlayerDeathMesh = nullptr;
+
+	// 쓰러진 모델 위치 보정 (플레이어가 보던 방향 기준: X 앞, Y 오른쪽, Z 위)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death")
+	FVector DeathMeshOffset = FVector::ZeroVector;
+
+	// 쓰러진 모델 회전 보정 (플레이어가 보던 방향 기준)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death")
+	FRotator DeathMeshRotation = FRotator::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death")
+	FVector DeathMeshScale = FVector(1.f);
+
+	// 1인칭 시점이 바닥으로 쓰러지는 시간(초). 0이면 쓰러지는 장면 없이 바로 어두워짐
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death", meta = (ClampMin = "0"))
+	float DeathFallSeconds = 1.2f;
+
+	// 쓰러질 때 화면이 옆으로 기우는 각도 / 아래로 숙이는 각도 / 다 쓰러졌을 때 바닥에서 눈 높이(cm)
+	// TODO(기획 확인): 쓰러지는 느낌 (임시 옆으로 75도, 아래로 25도, 바닥 25cm)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death")
+	float DeathFallRoll = 75.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death")
+	float DeathFallPitch = -25.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death", meta = (ClampMin = "0"))
+	float DeathFallEyeHeight = 25.f;
+
+	// 쓰러진 뒤 화면이 어두워지는 시간, 옆 모습에서 다시 밝아지는 시간(초)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death", meta = (ClampMin = "0"))
+	float DeathFadeSeconds = 0.5f;
+
+	// 옆 모습을 보여 주며 확대하는 시간(초). 끝나면 다시 시작하기 창
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death", meta = (ClampMin = "0"))
+	float DeathCameraSeconds = 3.f;
+
+	// 옆 모습 첫 구도 / 마지막 구도의 시야각(FOV). 작을수록 확대됨
+	// TODO(기획 확인): 확대 정도 (임시 55 → 35)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death", meta = (ClampMin = "5", ClampMax = "170"))
+	float DeathCameraStartFOV = 55.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death", meta = (ClampMin = "5", ClampMax = "170"))
+	float DeathCameraEndFOV = 35.f;
+
+	// 카메라가 쓰러진 몸 가운데에서 떨어진 거리 / 높이
+	// TODO(기획 확인): 카메라 거리·높이·방향 (임시 350cm, 80cm)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death", meta = (ClampMin = "0"))
+	float DeathCameraDistance = 350.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death")
+	float DeathCameraHeight = 80.f;
+
+	// 카메라를 몸 주위로 돌리는 각도. 0 = 모델의 X축 쪽(옆), 180 = 반대쪽 옆, 90 = 발/머리 쪽
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death")
+	float DeathCameraYawOffset = 0.f;
+
+	// 옆 모습을 보여 주는 동안 게이지·인벤토리 화면(HUD)을 숨김
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Death")
+	bool bHideHUDDuringDeath = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	bool bHideSistersOnClear = true;
 
@@ -234,6 +304,11 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
 	FText EndingButtonText = INVTEXT("처음으로");
+
+	// 유물을 다 태워 게임을 끝낸 뒤 "처음으로" 버튼을 누르면 이 맵(시작 화면, 예: L_Title)으로 이동
+	// 비워 두면 예전처럼 지금 맵을 처음부터 다시 시작
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|UI")
+	TSoftObjectPtr<UWorld> TitleLevel;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chuk|Director|Debug")
 	bool bShowDebugText = false;
@@ -308,6 +383,26 @@ private:
 	TArray<float> ApproachStepTimes;
 	float PickApproachInterval();
 	bool bNextAttackIsPuddle = true;
+
+	// 게임 시작 처리의 나머지 (레벨이 다 들어온 뒤)
+	void FinishBeginPlay();
+
+	// 죽음 연출
+	bool PlayDeathScene();
+	void ClearDeathScene();
+	void BeginDeathSideView();
+	void TickDeathScene(float DeltaSeconds);
+	int32 DeathStage = 0; // 0 없음, 1 쓰러짐, 2 어두워짐, 3 옆 모습 확대, 4 끝
+	float DeathStageTime = 0.f;
+	FVector DeathBase = FVector::ZeroVector;
+	FRotator DeathFacing = FRotator::ZeroRotator;
+	FVector DeathFallStartLoc = FVector::ZeroVector;
+	FRotator DeathFallStartRot = FRotator::ZeroRotator;
+	FText PendingEndMessage;
+	UPROPERTY() TObjectPtr<AActor> DeathBody;
+	UPROPERTY() TObjectPtr<AActor> DeathCamera;
+	UPROPERTY() TObjectPtr<AActor> DeathFallCamera;
+	TArray<TPair<TWeakObjectPtr<UUserWidget>, ESlateVisibility>> HiddenHUDWidgets;
 
 	float GetNightDuration() const { return bUseTestNightDuration ? TestNightDurationSeconds : NightDurationSeconds; }
 	void SetPhase(EChukGamePhase NewPhase);
