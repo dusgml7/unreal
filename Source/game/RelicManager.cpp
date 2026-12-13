@@ -63,7 +63,11 @@ void ARelicManager::BeginPlay()
 		}
 	}
 
-	SetActorTickEnabled(bDebugDrawRelicSpots);
+	// 테스트(한 건물) 모드에서는 정답 표시 공을 그리지 않음
+	SetActorTickEnabled(bDebugDrawRelicSpots && PlacementMode == ERelicPlacementMode::Random);
+
+	// 에디터에서 Preview Spawn Offsets 로 찍어 둔 초록/빨강 점이 플레이 화면에 남지 않게 지움
+	FlushPersistentDebugLines(GetWorld());
 
 	// 모든 소품의 BeginPlay 가 끝난 다음 프레임에 배정
 	GetWorldTimerManager().SetTimerForNextTick(this, &ARelicManager::AssignRelics);
@@ -73,7 +77,7 @@ void ARelicManager::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (!bDebugDrawRelicSpots)
+	if (!bDebugDrawRelicSpots || PlacementMode != ERelicPlacementMode::Random)
 	{
 		return;
 	}
@@ -163,13 +167,18 @@ bool ARelicManager::IsExcluded(const AActor* Actor) const
 
 bool ARelicManager::IsInFinalArea(const FVector& Location) const
 {
-	if (!IsValid(FinalArea))
+	return IsInArea(FinalArea, Location);
+}
+
+bool ARelicManager::IsInArea(const AActor* Area, const FVector& Location)
+{
+	if (!IsValid(Area))
 	{
 		return false;
 	}
 
 	// Box 컴포넌트가 있으면 회전까지 고려해서 정확히 검사
-	TInlineComponentArray<UBoxComponent*> Boxes(FinalArea);
+	TInlineComponentArray<UBoxComponent*> Boxes(Area);
 	for (const UBoxComponent* Box : Boxes)
 	{
 		if (!Box)
@@ -188,7 +197,7 @@ bool ARelicManager::IsInFinalArea(const FVector& Location) const
 	// Box 가 없으면 액터 전체 크기(축 정렬 박스)로 검사
 	if (Boxes.Num() == 0)
 	{
-		const FBox Bounds = FinalArea->GetComponentsBoundingBox(true);
+		const FBox Bounds = Area->GetComponentsBoundingBox(true);
 		return Bounds.IsValid && Bounds.IsInsideOrOn(Location);
 	}
 
@@ -206,7 +215,7 @@ void ARelicManager::GatherCandidates(TArray<URelicSpotComponent*>& OutFirst, TAr
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* Actor = *It;
-		if (!IsValid(Actor) || Actor == this || Actor == FinalArea)
+		if (!IsValid(Actor) || Actor == this || Actor == FinalArea || Actor == TestArea)
 		{
 			continue;
 		}
@@ -276,6 +285,14 @@ void ARelicManager::AssignRelics()
 	TArray<URelicSpotComponent*> FirstPool;
 	TArray<URelicSpotComponent*> FinalPool;
 	GatherCandidates(FirstPool, FinalPool);
+
+	if (PlacementMode == ERelicPlacementMode::OneBuilding)
+	{
+		TArray<URelicSpotComponent*> AllPool = FirstPool;
+		AllPool.Append(FinalPool);
+		AssignRelicsOneBuilding(AllPool);
+		return;
+	}
 
 	DebugMessage(FString::Printf(TEXT("후보: 일반 %d곳, 마지막 건물 %d곳"), FirstPool.Num(), FinalPool.Num()));
 
@@ -369,19 +386,54 @@ void ARelicManager::ActivateFinalRelic()
 void ARelicManager::TryInteract()
 {
 	APawn* Pawn = GetPlayerPawn();
-	if (!Pawn)
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	UWorld* World = GetWorld();
+	if (!Pawn || !PC || !World)
 	{
 		return;
 	}
 
-	// 플레이어가 서 있는 곳의 유물 소품 중 가장 가까운 것 하나만 처리
+	// 플레이어가 바라보는 방향 (1인칭 카메라 기준)
+	FVector ViewLocation;
+	FRotator ViewRotation;
+	PC->GetPlayerViewPoint(ViewLocation, ViewRotation);
+	const FVector ViewDir = ViewRotation.Vector();
+
+	// 1) 화면 가운데로 선을 쏴서 맞은 소품
+	AActor* LookedActor = nullptr;
+	{
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(RelicLookTrace), false, Pawn);
+		if (World->LineTraceSingleByChannel(Hit, ViewLocation, ViewLocation + ViewDir * LookTraceDistance, ECC_Visibility, Params))
+		{
+			LookedActor = Hit.GetActor();
+		}
+	}
+
+	// 유물이 없는 다른 소품을 정면으로 보고 있으면 아무것도 줍지 않음 (옆 소품 유물이 딸려 오지 않게)
+	if (LookedActor)
+	{
+		const URelicSpotComponent* LookedSpot = LookedActor->FindComponentByClass<URelicSpotComponent>();
+		if (!LookedSpot && LookedActor->GetAttachParentActor())
+		{
+			LookedSpot = LookedActor->GetAttachParentActor()->FindComponentByClass<URelicSpotComponent>();
+		}
+		if (LookedSpot && !LookedSpot->bHasRelic)
+		{
+			return;
+		}
+	}
+
+	// 2) 선이 소품에 안 맞았을 때(문 틈, 얇은 소품 등)를 위해, 바라보는 각도가 가장 작은 소품
+	const float MinDot = FMath::Cos(FMath::DegreesToRadians(LookMaxAngle));
 	URelicSpotComponent* BestSpot = nullptr;
-	float BestDistSq = TNumericLimits<float>::Max();
+	float BestDot = MinDot;
 
 	for (const TWeakObjectPtr<URelicSpotComponent>& WeakSpot : ActiveSpots)
 	{
 		URelicSpotComponent* Spot = WeakSpot.Get();
-		if (!Spot || !Spot->bHasRelic || !Spot->GetOwner())
+		AActor* SpotOwner = Spot ? Spot->GetOwner() : nullptr;
+		if (!Spot || !Spot->bHasRelic || !SpotOwner)
 		{
 			continue;
 		}
@@ -389,10 +441,22 @@ void ARelicManager::TryInteract()
 		{
 			continue;
 		}
-		const float DistSq = FVector::DistSquared(Spot->GetOwner()->GetActorLocation(), Pawn->GetActorLocation());
-		if (DistSq < BestDistSq)
+
+		// 정면으로 보고 있는 소품이면 바로 이것
+		if (LookedActor && (LookedActor == SpotOwner || LookedActor->IsAttachedTo(SpotOwner) || SpotOwner->IsAttachedTo(LookedActor)))
 		{
-			BestDistSq = DistSq;
+			BestSpot = Spot;
+			break;
+		}
+
+		// 소품 가운데와 유물 위치 중 더 정면에 가까운 쪽으로 판단
+		const FVector Center = SpotOwner->GetComponentsBoundingBox(false).GetCenter();
+		const float DotCenter = FVector::DotProduct(ViewDir, (Center - ViewLocation).GetSafeNormal());
+		const float DotSpot = FVector::DotProduct(ViewDir, (Spot->GetRelicSpawnLocation() - ViewLocation).GetSafeNormal());
+		const float Dot = FMath::Max(DotCenter, DotSpot);
+		if (Dot >= BestDot)
+		{
+			BestDot = Dot;
 			BestSpot = Spot;
 		}
 	}
@@ -440,6 +504,11 @@ void ARelicManager::CollectRelic(URelicSpotComponent* Spot)
 	if (bWasFinal)
 	{
 		bFinalFound = true;
+	}
+
+	// 테스트 모드에서는 마지막 유물을 먼저 주울 수도 있으니 개수로 판단
+	if (bFinalFound && FoundCount >= GetTotalCount())
+	{
 		DebugMessage(TEXT("모든 유물을 찾았습니다!"), FColor::Cyan);
 		OnAllRelicsFound.Broadcast();
 	}
@@ -447,6 +516,78 @@ void ARelicManager::CollectRelic(URelicSpotComponent* Spot)
 	{
 		ActivateFinalRelic();
 	}
+}
+
+void ARelicManager::AssignRelicsOneBuilding(TArray<URelicSpotComponent*>& Pool)
+{
+	if (!IsValid(TestArea))
+	{
+		DebugMessage(TEXT("[테스트 모드] 테스트 건물 박스가 비어 있습니다! RelicManager 의 '테스트 건물 박스'에 Trigger Box 를 지정하세요."), FColor::Red);
+		return;
+	}
+
+	// 테스트 박스 안의 후보만 남김
+	Pool.RemoveAll([this](const URelicSpotComponent* Spot)
+	{
+		return !Spot || !Spot->GetOwner() || !IsInArea(TestArea, Spot->GetOwner()->GetActorLocation());
+	});
+	ShuffleArray(Pool);
+
+	// 처음 유물들 + 마지막 유물을 한 번에 전부 배정
+	TArray<TSubclassOf<ARelicActor>> RelicClasses = FirstRelicClasses;
+	RelicClasses.RemoveAll([](const TSubclassOf<ARelicActor>& C) { return !C.Get(); });
+	while (RelicClasses.Num() < FirstRelicCount)
+	{
+		RelicClasses.Add(ARelicActor::StaticClass());
+	}
+	RelicClasses.SetNum(FirstRelicCount);
+	const int32 TotalWanted = RelicClasses.Num() + 1; // + 마지막 유물
+
+	DebugMessage(FString::Printf(TEXT("[테스트 모드] 테스트 건물 안 후보 %d곳에 유물 %d개를 몰아넣습니다."), Pool.Num(), TotalWanted), FColor::Cyan);
+
+	if (Pool.Num() == 0)
+	{
+		DebugMessage(TEXT("[테스트 모드] 테스트 건물 박스 안에 후보 소품이 하나도 없습니다. 박스가 서랍장·선반 같은 소품을 덮는지 확인하세요."), FColor::Red);
+		return;
+	}
+	if (Pool.Num() < TotalWanted)
+	{
+		DebugMessage(FString::Printf(TEXT("[테스트 모드] 후보가 %d곳뿐이라 유물을 %d개만 놓습니다. 박스를 더 크게 하거나 소품을 더 넣으세요."), Pool.Num(), Pool.Num()), FColor::Orange);
+	}
+
+	int32 PoolIndex = 0;
+
+	// 마지막 유물(비녀)은 꼭 들어가도록 먼저
+	{
+		URelicSpotComponent* Spot = Pool[PoolIndex++];
+		TSubclassOf<ARelicActor> FinalClass = FinalRelicClass ? FinalRelicClass : TSubclassOf<ARelicActor>(ARelicActor::StaticClass());
+		Spot->AssignRelic(FinalClass, this, true);
+		ActiveSpots.Add(Spot);
+		bFinalActive = true;
+		UE_LOG(LogTemp, Log, TEXT("[Relic] [테스트] 마지막 유물 -> %s"), *Spot->GetOwner()->GetActorNameOrLabel());
+	}
+
+	for (int32 i = 0; i < RelicClasses.Num() && PoolIndex < Pool.Num(); ++i)
+	{
+		URelicSpotComponent* Spot = Pool[PoolIndex++];
+		Spot->AssignRelic(RelicClasses[i], this, false);
+		ActiveSpots.Add(Spot);
+		++FirstAssignedCount;
+		UE_LOG(LogTemp, Log, TEXT("[Relic] [테스트] %d번 유물 -> %s"), i + 1, *Spot->GetOwner()->GetActorNameOrLabel());
+	}
+
+	if (bTestRevealImmediately)
+	{
+		for (const TWeakObjectPtr<URelicSpotComponent>& WeakSpot : ActiveSpots)
+		{
+			if (URelicSpotComponent* Spot = WeakSpot.Get())
+			{
+				Spot->RevealRelicNow();
+			}
+		}
+	}
+
+	DebugMessage(FString::Printf(TEXT("[테스트 모드] 유물 %d개를 한 건물에 놓았습니다."), FirstAssignedCount + 1), FColor::Green);
 }
 
 void ARelicManager::PreviewSpawnOffsets()
